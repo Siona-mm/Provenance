@@ -1,0 +1,6 @@
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('required_fields_present', 'Dataset metadata includes all BIDS-required fields', 'structural', 'EEG', 'high'),
+('sampling_rate_plausible', 'Documented sampling rate is within a physiologically reasonable range', 'structural', 'EEG', 'medium'),
+('channel_naming_valid', 'Channel names conform to the 10-20/10-10 system', 'structural', 'EEG', 'medium'),
+('subject_count_matches', 'Subject count in metadata matches actual subject folders', 'structural', 'EEG', 'high'),
+('consistent_channel_count', 'Channel count is consistent across sessions for a subject', 'structural', 'EEG', 'low');
