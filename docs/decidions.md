@@ -1,0 +1,7 @@
+- Postgres + Flyway standalone (schema owned by neither service)
+- Raw SQL with psycopg2 for the write path, no ORM
+- Raw metadata stored as JSONB, untouched (ELT-style)
+- Node/TypeScript backend instead of Spring Boot, and why
+- No Spark/Kafka (no live data)
+- Known limitation: everything is versioned as "draft"
+- Bug stories: the totalFiles silent drop, the misplaced break, Json() inside the SQL string
