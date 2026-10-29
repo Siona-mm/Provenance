@@ -12,7 +12,6 @@ def run(max_datasets: int = 50) -> None:
     conn = get_connection()
     run_id = create_pipeline_run(conn)
 
-    new_datasets = 0
     new_versions = 0
     already_known = 0
 
@@ -27,7 +26,7 @@ def run(max_datasets: int = 50) -> None:
             version_id, inserted = upsert_dataset_version(conn, dataset_id, "draft", raw_metadata)
 
             if inserted:
-                new_datasets+=1
+                new_versions+=1
                 print(f" NEW {record.external_id} - {record.name}")
             else:
                 already_known+=1
