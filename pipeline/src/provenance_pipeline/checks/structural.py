@@ -4,7 +4,7 @@ from src.provenance_pipeline.checks.base import Check, CheckOutcome
 
 #ktu i boj the actual checks
 
-PLACEHOLDER_PATTERN = re.compile(r"\b(todo|tbd|lorem ipsum)\b", re.IGNORECASE)
+PLACEHOLDER_PATTERN = re.compile(r"\b(todo|tbd|lorem ipsum)\b", re.IGNORECASE) #ideja qitu o qe ni fjale qe perman "todo" brenda, sbon mu kan flagged si emer i dbs
 
 class PlaceholderMetadata(Check):
     name = "placeholder_metadata"
