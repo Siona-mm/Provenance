@@ -94,3 +94,84 @@ def mark_pipeline_run_failed(conn, run_id: int) -> None:
             (run_id,),
         )
     conn.commit()
+
+
+def get_dataset_versions(conn) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT dv.id, d.external_id, dv.version_label, dv.raw_metadata
+            FROM dataset_versions
+            JOIN datasets d on d.id = dv.dataset_id
+            ORDER BY d.external_id, dv.version_label;
+            """
+        )
+        rows = cur.fetchall()
+
+    return[
+        {
+            "id": row[0],
+            "external_id": row[1],
+            "version_label": row[2],
+            "raw_metadata": row[3],
+        }
+        for row in rows
+    ]
+
+
+
+def get_check_definitions(conn) -> dict[str, dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, default_severity, rule_version
+            FROM checks;
+            """
+        )
+        rows = cur.fetchall()
+
+    return {
+        row[1]: {"id": row[0], "default_severity": row[2], "rule_version": row[3]}
+        for row in rows
+    }
+
+
+def upsert_check_result(
+        conn,
+        check_id: int,
+        dataset_version_id: int,
+        run_id: int,
+        status: str,
+        severity: str,
+        evidence: dict,
+        rule_version: int,
+        recording_id: int | None = None,
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+             """
+            INSERT INTO check_results
+                (check_id, dataset_version_id, recording_id, run_id,
+                 status, severity, evidence, rule_version)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT ON CONSTRAINT uq_check_results_target
+            DO UPDATE SET
+                run_id = EXCLUDED.run_id,
+                status = EXCLUDED.status,
+                severity = EXCLUDED.severity,
+                evidence = EXCLUDED.evidence,
+                created_at = now();
+            """,
+            (
+                check_id,
+                dataset_version_id,
+                recording_id,
+                run_id,
+                status,
+                severity,
+                psycopg2.extras.Json(evidence),
+                rule_version,
+            ),
+        )
+        
+    conn.commit()
