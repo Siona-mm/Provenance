@@ -1,0 +1,36 @@
+from src.provenance_pipeline.checks.runner import run_checks
+from src.provenance_pipeline.storage.postgres_store import (
+    get_connection,
+    get_dataset_versions,
+    create_pipeline_run,
+    mark_pipeline_run_success,
+    mark_pipeline_run_failed,
+)
+
+
+def run() -> None:
+    conn = get_connection()
+    run_id = create_pipeline_run(conn)
+
+    try:
+        versions = get_dataset_versions(conn)
+        print(f"Running checks on {len(versions)} dataset versions")
+
+        summary = run_checks(conn, run_id, versions)
+        for (check_name, status), count in sorted(summary.items()):
+            print(f"  {check_name}: {status} x {count}")
+
+        mark_pipeline_run_success(conn, run_id)
+        print(f"\nRun {run_id} succeeded")
+
+    except Exception:
+        mark_pipeline_run_failed(conn, run_id)
+        print(f"\nRun {run_id} FAILED")
+        raise
+
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    run()
