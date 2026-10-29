@@ -101,7 +101,7 @@ def get_dataset_versions(conn) -> list[dict]:
         cur.execute(
             """
             SELECT dv.id, d.external_id, dv.version_label, dv.raw_metadata
-            FROM dataset_versions
+            FROM dataset_versions dv
             JOIN datasets d on d.id = dv.dataset_id
             ORDER BY d.external_id, dv.version_label;
             """
@@ -173,5 +173,5 @@ def upsert_check_result(
                 rule_version,
             ),
         )
-        
+
     conn.commit()
