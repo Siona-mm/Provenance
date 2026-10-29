@@ -68,10 +68,10 @@ def fetch_eeg_datasets(max_datasets: int = 50) -> list[RawDatasetRecord]:
                     if len(results) >= max_datasets:
                         break
 
-                if not page["pageInfo"]["hasNextPage"]:
+            if not page["pageInfo"]["hasNextPage"]:
                     break
 
-                cursor = page["pageInfo"]["endCursor"]
+            cursor = page["pageInfo"]["endCursor"]
 
 
     return results
