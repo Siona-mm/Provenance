@@ -14,3 +14,12 @@ class Check:
 
     def run(self, metadata: dict) -> CheckOutcome:
         raise NotImplementedError
+
+
+
+class CrossDatasetCheck(Check):
+    name: str
+    rule_version: int
+
+    def run_all(self, versions: list[dict]) -> dict[int, CheckOutcome]:
+        raise NotImplementedError
