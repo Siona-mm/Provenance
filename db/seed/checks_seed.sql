@@ -3,4 +3,9 @@ INSERT INTO checks (name, description, category, modality, default_severity) VAL
 ('sampling_rate_plausible', 'Documented sampling rate is within a physiologically reasonable range', 'structural', 'EEG', 'medium'),
 ('channel_naming_valid', 'Channel names conform to the 10-20/10-10 system', 'structural', 'EEG', 'medium'),
 ('subject_count_matches', 'Subject count in metadata matches actual subject folders', 'structural', 'EEG', 'high'),
-('consistent_channel_count', 'Channel count is consistent across sessions for a subject', 'structural', 'EEG', 'low');
+('consistent_channel_count', 'Channel count is consistent across sessions for a subject', 'structural', 'EEG', 'low'),
+('placeholder_metadata', 'Dataset name or description contains leftover placeholder text such as TODO', 'structural', NULL, 'low'),
+('empty_tasks', 'Dataset documents no tasks, so what the recordings contain is unclear', 'structural', NULL, 'medium'),
+('empty_tasks', 'Dataset documents no tasks, so what the recordings contain is unclear', 'structural', NULL, 'medium'),
+('candidate_duplicate_datasets', 'Dataset has a near-identical counterpart by name, size and tasks; candidate duplicate for manual review', 'cross_dataset', NULL, 'medium')
+ON CONFLICT (name) DO NOTHING;
