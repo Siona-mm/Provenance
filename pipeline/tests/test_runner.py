@@ -1,4 +1,5 @@
-from src.provenance_pipeline.checks.base import Check
+from src.provenance_pipeline.checks.base import Check, CrossDatasetCheck
+from src.provenance_pipeline.checks.cross_dataset import CandidateDuplicateDatasets
 from src.provenance_pipeline.checks.runner import run_checks
 from src.provenance_pipeline.storage.postgres_store import (
     upsert_dataset,
@@ -8,11 +9,35 @@ from src.provenance_pipeline.storage.postgres_store import (
 
 
 class ExplodingCheck(Check):
-    name = "placeholder_metadata"   
-    rule_version = 99              
+    name = "placeholder_metadata"
+    rule_version = 99
 
     def run(self, metadata):
         raise ValueError("boom")
+
+
+class ExplodingCrossCheck(CrossDatasetCheck):
+    name = "candidate_duplicate_datasets"
+    rule_version = 99
+
+    def run_all(self, versions):
+        raise ValueError("boom")
+
+
+def _make_version(db_conn, external_id, name, size, tasks):
+    dataset_id = upsert_dataset(db_conn, external_id, name)
+    metadata = {
+        "external_id": external_id,
+        "name": name,
+        "summary": {"size": size, "tasks": tasks},
+    }
+    version_id, _ = upsert_dataset_version(db_conn, dataset_id, "draft", metadata)
+    return {
+        "id": version_id,
+        "external_id": external_id,
+        "version_label": "draft",
+        "raw_metadata": metadata,
+    }
 
 
 def test_check_exception_is_recorded_as_error(db_conn, cleanup_dataset):
@@ -29,7 +54,7 @@ def test_check_exception_is_recorded_as_error(db_conn, cleanup_dataset):
     }]
     run_id = create_pipeline_run(db_conn)
 
-    summary = run_checks(db_conn, run_id, versions, checks=[ExplodingCheck()])
+    summary = run_checks(db_conn, run_id, versions, checks=[ExplodingCheck()], cross_checks=[])
 
     assert summary[("placeholder_metadata", "error")] == 1
 
@@ -42,3 +67,48 @@ def test_check_exception_is_recorded_as_error(db_conn, cleanup_dataset):
 
     assert status == "error"
     assert "boom" in evidence["exception"]
+
+
+def test_cross_dataset_check_writes_a_row_per_version(db_conn, cleanup_dataset):
+    ids = ["test-ds-dup-a", "test-ds-dup-b", "test-ds-dup-c"]
+    for external_id in ids:
+        cleanup_dataset(external_id)
+
+    versions = [
+        _make_version(db_conn, ids[0], "Dataset 1", 1_000_000, []),
+        _make_version(db_conn, ids[1], "DataSet1", 1_000_100, []),
+        _make_version(db_conn, ids[2], "Unrelated", 5, ["rest"]),
+    ]
+    run_id = create_pipeline_run(db_conn)
+
+    summary = run_checks(
+        db_conn, run_id, versions, checks=[], cross_checks=[CandidateDuplicateDatasets()]
+    )
+
+    assert summary[("candidate_duplicate_datasets", "warning")] == 2
+    assert summary[("candidate_duplicate_datasets", "pass")] == 1
+
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM check_results WHERE dataset_version_id = ANY(%s);",
+            ([v["id"] for v in versions],),
+        )
+        assert cur.fetchone()[0] == 3
+
+
+def test_cross_dataset_check_exception_marks_every_version_as_error(db_conn, cleanup_dataset):
+    ids = ["test-ds-crash-a", "test-ds-crash-b"]
+    for external_id in ids:
+        cleanup_dataset(external_id)
+
+    versions = [
+        _make_version(db_conn, ids[0], "A", 100, []),
+        _make_version(db_conn, ids[1], "B", 200, []),
+    ]
+    run_id = create_pipeline_run(db_conn)
+
+    summary = run_checks(
+        db_conn, run_id, versions, checks=[], cross_checks=[ExplodingCrossCheck()]
+    )
+
+    assert summary[("candidate_duplicate_datasets", "error")] == 2
