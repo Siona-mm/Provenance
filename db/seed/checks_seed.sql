@@ -4,5 +4,6 @@ INSERT INTO checks (name, description, category, modality, default_severity) VAL
 ('channel_naming_valid', 'Channel names conform to the 10-20/10-10 system', 'structural', 'EEG', 'medium'),
 ('subject_count_matches', 'Subject count in metadata matches actual subject folders', 'structural', 'EEG', 'high'),
 ('consistent_channel_count', 'Channel count is consistent across sessions for a subject', 'structural', 'EEG', 'low'),
-('placeholder_metadata', 'Dataset name or description contains leftover placeholder text such as TODO', 'structural', NULL, 'low')
+('placeholder_metadata', 'Dataset name or description contains leftover placeholder text such as TODO', 'structural', NULL, 'low'),
+('empty_tasks', 'Dataset documents no tasks, so what the recordings contain is unclear', 'structural', NULL, 'medium')
 ON CONFLICT (name) DO NOTHING;

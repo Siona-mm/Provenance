@@ -1,4 +1,4 @@
-from src.provenance_pipeline.checks.structural import PlaceholderMetadata
+from src.provenance_pipeline.checks.structural import PlaceholderMetadata, EmptyTasks
 
 
 def make_metadata(name="Resting state EEG", tasks=None):
@@ -31,4 +31,29 @@ def test_missing_summary_and_name_does_not_crash():
 
 def test_word_containing_todo_is_not_flagged():
     outcome = PlaceholderMetadata().run(make_metadata(name="Photodocumentation EEG study"))
+    assert outcome.status == "pass"
+
+
+
+def test_empty_tasks_list_fails():
+    metadata = {"external_id": "ds000001", "name": "x", "summary": {"tasks": []}}
+    outcome = EmptyTasks().run(metadata)
+    assert outcome.status == "fail"
+
+
+def test_missing_tasks_key_fails():
+    metadata = {"external_id": "ds000001", "name": "x", "summary": {"modalities": ["eeg"]}}
+    outcome = EmptyTasks().run(metadata)
+    assert outcome.status == "fail"
+
+
+def test_missing_summary_fails_empty_tasks():
+    metadata = {"external_id": "ds000001", "name": "x", "summary": None}
+    outcome = EmptyTasks().run(metadata)
+    assert outcome.status == "fail"
+
+
+def test_documented_tasks_pass():
+    metadata = {"external_id": "ds000001", "name": "x", "summary": {"tasks": ["rest"]}}
+    outcome = EmptyTasks().run(metadata)
     assert outcome.status == "pass"

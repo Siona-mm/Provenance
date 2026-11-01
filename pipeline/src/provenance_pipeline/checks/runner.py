@@ -1,14 +1,14 @@
 from collections import Counter
 
 from src.provenance_pipeline.checks.base import Check
-from src.provenance_pipeline.checks.structural import PlaceholderMetadata
+from src.provenance_pipeline.checks.structural import PlaceholderMetadata, EmptyTasks
 from src.provenance_pipeline.storage.postgres_store import (
     get_check_definitions,
     upsert_check_result,
 )
 
 
-ALL_CHECKS: list[Check] = [PlaceholderMetadata()]
+ALL_CHECKS: list[Check] = [PlaceholderMetadata(), EmptyTasks()]
 
 
 def run_checks(

@@ -26,3 +26,14 @@ class PlaceholderMetadata(Check):
         if matches:
             return CheckOutcome("fail", {"matches": matches})
         return CheckOutcome("pass", {})
+
+class EmptyTasks(Check):
+    name = "empty_tasks"
+    rule_version = 1
+
+    def run(self, metadata: dict) -> CheckOutcome:
+        summary = metadata.get("summary") or {}
+        tasks = summary.get("tasks") or []
+        if not tasks:
+            return CheckOutcome("fail", {"tasks": tasks})
+        return CheckOutcome("pass", {})
