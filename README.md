@@ -15,10 +15,13 @@ analysis. Provenance finds them up front.
 
 - 1 dataset still has template placeholder text in its name and a task label
 - 3 datasets document no tasks at all
-- 2 pairs of datasets have near-identical names, sizes, and task metadata
-  (candidates for duplication, pending manual review)
-- 2 pairs of datasets might be identical. After running cross-cheks we see that the pairs of datasets with ids: "ds002791" and "ds003420", as well as "ds002833" and "ds003421" have exactly the same fields and values. Upon manual inspection, I was able to prove they are the same datasets, just different versions.
-
+- 2 pairs of datasets were flagged as candidate duplicates by the
+  cross-dataset check (ds002791 / ds003420 and ds002833 / ds003421). Each
+  pair has near-identical names, sizes (within 0.005% and 0.47%), and task
+  metadata. Manual review of the OpenNeuro pages confirmed both pairs
+  are the same dataset published under two accession numbers
+  (checked the authors and some file contents).
+  
 ## Architecture
 
 ```
