@@ -18,10 +18,10 @@ analysis. Provenance finds them up front.
 - 2 pairs of datasets were flagged as candidate duplicates by the
   cross-dataset check (ds002791 / ds003420 and ds002833 / ds003421). Each
   pair has near-identical names, sizes (within 0.005% and 0.47%), and task
-  metadata. Manual review of the OpenNeuro pages confirmed both pairs
-  are the same dataset published under two accession numbers
-  (checked the authors and some file contents).
-  
+  metadata. Manual review of the OpenNeuro pages confirmed that both pairs
+  are different versions of the same dataset
+  ([what you compared, e.g. authors and descriptions]).
+
 ## Architecture
 
 ```
@@ -70,7 +70,9 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 ## Known limitations
 
 - All datasets are versioned as `draft`; real snapshot tags are not tracked yet
-- Duplicate detection uses a heuristic tuned on a 50-dataset sample
+- Duplicate detection uses a heuristic tuned on a 50-dataset sample. Both
+  flagged pairs were confirmed on manual review, but two pairs is too few
+  to estimate precision
 
 See [docs/decisions.md](docs/decisions.md) for design decisions and rejected
 alternatives.
