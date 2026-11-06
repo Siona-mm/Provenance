@@ -59,6 +59,24 @@ the size condition removed them. The threshold was tuned on 50 datasets.
 Manual review confirmed both flagged pairs, but two pairs cannot estimate
 precision.
 
+## Orchestration
+
+**Dagster, with assets that declare dependencies instead of passing data.**
+The pipeline's data lives in Postgres, not in memory. `check_results`
+therefore declares `deps=[eeg_datasets]`, which controls run order and shows
+the dependency in the graph, and reads what it needs from the database itself.
+Rejected: passing records between assets through Dagster's IO managers, which
+would duplicate what Postgres already stores and put a layer between the
+check runner and its source of truth.
+
+**Dagster's own state is kept out of the Provenance database.** Run history,
+logs, and schedules are orchestration state. `datasets`, `check_results`, and
+`pipeline_runs` are domain data. Dagster stores its state locally
+(`DAGSTER_HOME`, gitignored). Reasons: Flyway owns the Provenance schema and
+Dagster's tables would not be under its control; resetting the dev database
+must not erase orchestration history, and the reverse; and replacing the
+orchestrator should not touch the data schema.
+
 ## Known limitations
 
 - Every dataset is versioned as `draft`. A later change to a draft is not
