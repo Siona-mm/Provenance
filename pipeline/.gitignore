@@ -3,3 +3,4 @@
 
 .dagster_home/
 .tmp_dagster_home_*/
+.pytest_cache/

@@ -8,7 +8,7 @@ from src.provenance_pipeline.storage.postgres_store import (
     mark_pipeline_run_failed,
 )
 
-def run(max_datasets: int = 50) -> None:
+def run(max_datasets: int = 50) -> dict:
     conn = get_connection()
     run_id = create_pipeline_run(conn)
 
@@ -38,6 +38,13 @@ def run(max_datasets: int = 50) -> None:
             f"\nRun {run_id} succeeded: "
             f"{new_versions} new versions, {already_known} already known"
         )
+
+        return {
+            "pipeline_run_id": run_id,
+            "fetched": len(records),
+            "new_versions": new_versions,
+            "already_known": already_known,
+        }
 
     except Exception:
         mark_pipeline_run_failed(conn, run_id)
