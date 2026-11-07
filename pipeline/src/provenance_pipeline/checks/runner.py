@@ -86,3 +86,13 @@ def run_checks(
             record(check, definition, version["id"], outcome.status, outcome.evidence)
 
     return summary
+
+
+def summarize(summary: Counter) -> dict:
+    """Reshape {(check, status): n} into JSON-friendly totals."""
+    by_status: dict[str, int] = {}
+    by_check: dict[str, dict[str, int]] = {}
+    for (check_name, status), count in summary.items():
+        by_status[status] = by_status.get(status, 0) + count
+        by_check.setdefault(check_name, {})[status] = count
+    return {"by_status": by_status, "by_check": by_check}

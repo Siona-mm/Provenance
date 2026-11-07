@@ -1,4 +1,4 @@
-from src.provenance_pipeline.checks.runner import run_checks
+from src.provenance_pipeline.checks.runner import run_checks, summarize
 from src.provenance_pipeline.storage.postgres_store import (
     get_connection,
     get_dataset_versions,
@@ -8,7 +8,7 @@ from src.provenance_pipeline.storage.postgres_store import (
 )
 
 
-def run() -> None:
+def run() -> dict:
     conn = get_connection()
     run_id = create_pipeline_run(conn)
 
@@ -22,6 +22,12 @@ def run() -> None:
 
         mark_pipeline_run_success(conn, run_id)
         print(f"\nRun {run_id} succeeded")
+
+        return {
+            "pipeline_run_id": run_id,
+            "dataset_versions": len(versions),
+            **summarize(summary),
+        }
 
     except Exception:
         mark_pipeline_run_failed(conn, run_id)

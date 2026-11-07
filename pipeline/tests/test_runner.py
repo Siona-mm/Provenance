@@ -1,6 +1,7 @@
+from collections import Counter
 from src.provenance_pipeline.checks.base import Check, CrossDatasetCheck
 from src.provenance_pipeline.checks.cross_dataset import CandidateDuplicateDatasets
-from src.provenance_pipeline.checks.runner import run_checks
+from src.provenance_pipeline.checks.runner import run_checks, summarize
 from src.provenance_pipeline.storage.postgres_store import (
     upsert_dataset,
     upsert_dataset_version,
@@ -112,3 +113,18 @@ def test_cross_dataset_check_exception_marks_every_version_as_error(db_conn, cle
     )
 
     assert summary[("candidate_duplicate_datasets", "error")] == 2
+
+
+
+def test_summarize_groups_counts_by_status_and_by_check():
+    summary = Counter({
+        ("empty_tasks", "fail"): 3,
+        ("empty_tasks", "pass"): 47,
+        ("placeholder_metadata", "fail"): 1,
+        ("placeholder_metadata", "pass"): 49,
+    })
+
+    result = summarize(summary)
+
+    assert result["by_status"] == {"fail": 4, "pass": 96}
+    assert result["by_check"]["empty_tasks"] == {"fail": 3, "pass": 47}

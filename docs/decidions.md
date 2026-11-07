@@ -59,6 +59,36 @@ the size condition removed them. The threshold was tuned on 50 datasets.
 Manual review confirmed both flagged pairs, but two pairs cannot estimate
 precision.
 
+## Orchestration
+
+**Dagster, with assets that declare dependencies instead of passing data.**
+The pipeline's data lives in Postgres, not in memory. `check_results`
+therefore declares `deps=[eeg_datasets]`, which controls run order and shows
+the dependency in the graph, and reads what it needs from the database itself.
+Rejected: passing records between assets through Dagster's IO managers, which
+would duplicate what Postgres already stores and put a layer between the
+check runner and its source of truth.
+
+**Dagster's own state is kept out of the Provenance database.** Run history,
+logs, and schedules are orchestration state. `datasets`, `check_results`, and
+`pipeline_runs` are domain data. Dagster stores its state locally
+(`DAGSTER_HOME`, gitignored). Reasons: Flyway owns the Provenance schema and
+Dagster's tables would not be under its control; resetting the dev database
+must not erase orchestration history, and the reverse; and replacing the
+orchestrator should not touch the data schema.
+
+**Two Dagster jobs and two weekly schedules, one per asset.** Ingestion runs
+Mondays at 06:00 UTC and the checks at 07:00 UTC.
+Separate jobs let the checks be re-run on their own, for example after
+adding a check or bumping a `rule_version`, without repeating an OpenNeuro
+crawl. Tradeoff: the schedules no longer enforce order, so correctness
+depends on the time gap. If ingestion fails or runs late, the checks evaluate
+the previous week's stored data, which is harmless because checks are
+idempotent. Rejected: a single job containing both assets, which enforces
+order but forces a re-crawl on every re-check. Possible later improvement: a
+sensor that triggers the checks when ingestion succeeds.
+
+
 ## Known limitations
 
 - Every dataset is versioned as `draft`. A later change to a draft is not
