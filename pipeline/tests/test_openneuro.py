@@ -52,7 +52,7 @@ def test_fetch_eeg_datasets_filters_non_eeg():
         return_value=httpx.Response(200, json=FAKE_RESPONSE_PAGE)
     )
 
-    results = fetch_eeg_datasets(max_datasets=10)
+    results = fetch_eeg_datasets(max_datasets=10).records
 
     assert len(results) == 1
     assert results[0].external_id == "ds000001"
@@ -65,7 +65,7 @@ def test_fetch_eeg_datasets_stops_at_max_datasets():
         return_value=httpx.Response(200, json=FAKE_RESPONSE_PAGE)
     )
 
-    results = fetch_eeg_datasets(max_datasets=1)
+    results = fetch_eeg_datasets(max_datasets=1).records
 
     assert len(results) == 1
 
