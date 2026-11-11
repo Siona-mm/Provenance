@@ -16,6 +16,7 @@ def eeg_datasets() -> dg.MaterializeResult:
             "new_versions": result["new_versions"],
             "already_known": result["already_known"],
             "pipeline_run_id": result["pipeline_run_id"],
+            "skipped": result["skipped"],
         }
     )
 
