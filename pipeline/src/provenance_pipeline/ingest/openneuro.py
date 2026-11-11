@@ -1,4 +1,5 @@
 import httpx
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from src.provenance_pipeline.models.dataset import RawDatasetRecord
@@ -35,12 +36,40 @@ DATASETAS_QUERY = """
 """
 
 
-def fetch_eeg_datasets(max_datasets: int = 50) -> list[RawDatasetRecord]:
-    results: list[RawDatasetRecord] = []
+@dataclass
+class FetchResult:
+    records: list[RawDatasetRecord] = field(default_factory=list)
+    skipped: list[dict] = field(default_factory=list)
+
+
+def failed_edge_indexes(errors: list[dict]) -> dict[int, list[str]] | None:
+    """
+    Map page position -> error messages, if every error points inside a
+    specific dataset. Returns None if any error can't be attributed to one.
+    """
+    failed: dict[int, list[str]] = {}
+    for error in errors:
+        path = error.get("path") or []
+
+        if (
+            len(path) >= 4
+            and path[0] == "datasets"
+            and path[1] == "edges"
+            and isinstance(path[2], int)
+            and path[3] == "node"
+        ):
+            failed.setdefault(path[2], []).append(error.get("message", ""))
+        else:
+            return None
+    return failed
+
+
+def fetch_eeg_datasets(max_datasets: int = 50) -> FetchResult:
+    result = FetchResult()
     cursor = None
 
     with httpx.Client(timeout=30.0) as client:
-        while len(results) < max_datasets:
+        while len(result.records) < max_datasets:
             response = client.post(
                 OPENNEURO_GRAPHQL_URL,
                 json={"query": DATASETAS_QUERY, "variables": {"cursor": cursor}},
@@ -48,14 +77,27 @@ def fetch_eeg_datasets(max_datasets: int = 50) -> list[RawDatasetRecord]:
             response.raise_for_status()
             payload = response.json()
 
-            if "errors" in payload:
-                raise RuntimeError(f"Openneuro GraphQL error: {payload['errors']}")
+            errors = payload.get("errors")
+            data = payload.get("data")
+            if errors and not (data and data.get("datasets")):
+                raise RuntimeError(f"Openneuro GraphQL error: {errors}")
 
-            page = payload["data"]["datasets"]
+            page = data["datasets"]
+            failed = failed_edge_indexes(errors) if errors else {}
+            if failed is None:
+                raise RuntimeError(f"Openneuro GraphQL error: {errors}")
+
             fetched_at = datetime.now(timezone.utc)
 
-            for edge in page["edges"]:
-                node = edge["node"]
+            for index, edge in enumerate(page["edges"]):
+                node = (edge or {}).get("node")
+                if index in failed:
+                    result.skipped.append({
+                        "external_id": (node or {}).get("id"),
+                        "errors": failed[index],
+                    })
+                    continue
+
                 record = RawDatasetRecord(
                     external_id=node["id"],
                     name=node.get("name"),
@@ -64,14 +106,12 @@ def fetch_eeg_datasets(max_datasets: int = 50) -> list[RawDatasetRecord]:
                     fetched_at=fetched_at,
                 )
                 if record.is_eeg():
-                    results.append(record)
-                    if len(results) >= max_datasets:
+                    result.records.append(record)
+                    if len(result.records) >= max_datasets:
                         break
 
             if not page["pageInfo"]["hasNextPage"]:
-                    break
-
+                break
             cursor = page["pageInfo"]["endCursor"]
 
-
-    return results
+    return result

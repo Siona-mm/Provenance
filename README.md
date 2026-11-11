@@ -88,8 +88,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 
 - Ingestion is capped at 50 datasets, taken from the start of OpenNeuro's
   listing, so results describe that sample and not all EEG datasets
-- A GraphQL error on any single dataset aborts the whole fetch. Skipping and
-  reporting failed datasets is planned
+- Datasets that OpenNeuro’s API fails to return are skipped and reported,
+  not ingested (7 of the listing in the latest full fetch).
 - All datasets are versioned as `draft`; real snapshot tags are not tracked yet
 - Duplicate detection uses a heuristic tuned on a 50-dataset sample. Both
   flagged pairs were confirmed on manual review, but two pairs is too few
