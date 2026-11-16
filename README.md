@@ -13,19 +13,28 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Full Run: 471 OpenNeuro datasets, 421 new versions, 50 already known.
+Sample: all EEG datasets in OpenNeuro's listing as of [date of run], 471
+ingested. 1 more dataset could not be retrieved from the API and was
+excluded.
 
 - 1 dataset still has template placeholder text in its name and a task label
 - 9 datasets document no tasks at all
 - 7 pairs of datasets were flagged as candidate duplicates by the
-  cross-dataset check. Besides ds002791 / ds003420 and ds002833 / ds003421, 
-  also found were ds005872/ds007338, ds007314/ds007315, ds007666/ds007667, 
-  ds007823/ds008082 and ds007895/ds007949.
-  Each pair has near-identical (if not identical) names, 
-  sizes and task metadata. Manual review of the
-  OpenNeuro pages confirmed that both pairs are different versions of the same
-  dataset.
-  
+  cross-dataset check. Each pair has a matching normalized name, matching
+  task metadata, and sizes within [max gap]% of each other.
+
+| Pair | Size gap | Manual review |
+|---|---|---|
+| ds002791 / ds003420 | 0.005% | Different versions of the same dataset |
+| ds002833 / ds003421 | 0.468% | Different versions of the same dataset |
+| ds005872 / ds007338 | 0.006% | Identical datasets |
+| ds007314 / ds007315 | 0.000% | Identical datasets |
+| ds007666 / ds007667 | 0.000% | Identical datasets |
+| ds007823 / ds008082 | 0.000% | Identical datasets |
+| ds007895 / ds007949 | 0.000% | Identical datasets |
+
+5 of 7 flagged pairs were confirmed as the same dataset on manual review.
+
 
 ## Architecture
 
@@ -86,16 +95,18 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
+
 ## Known limitations
 
-- A GraphQL error doesn't abort the whole ingestion. A broken dataset returns 
-`node: None` and is skipped when ingesting.
+- Datasets that OpenNeuro's API fails to return are skipped and reported, not
+  ingested (1 in the latest run), so the results exclude them
 - All datasets are versioned as `draft`; real snapshot tags are not tracked yet
-- Duplicate detection uses a heuristic tuned on a 50-dataset sample. Both
-  flagged pairs were confirmed on manual review, but two pairs is too few
-  to estimate precision
+- Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
+  first 50 datasets and then applied to all 471. Precision is 7 of 7 on
+  manual review, so it is an estimate from a small number of pairs
 - Schedules only fire while Dagster is running, and the two schedules do not
   enforce order (checks run one hour after ingestion)
+
 
 See [docs/decisions.md](docs/decisions.md) for design decisions and rejected
 alternatives.
