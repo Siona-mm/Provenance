@@ -22,7 +22,7 @@ Full Run: 471 OpenNeuro datasets, 421 new versions, 50 already known.
   also found were ds005872/ds007338, ds007314/ds007315, ds007666/ds007667, 
   ds007823/ds008082 and ds007895/ds007949.
   Each pair has near-identical (if not identical) names, 
-  sizes (within 0.005% and 0.47%), and task metadata. Manual review of the
+  sizes and task metadata. Manual review of the
   OpenNeuro pages confirmed that both pairs are different versions of the same
   dataset.
   
