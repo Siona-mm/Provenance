@@ -1,4 +1,5 @@
 import httpx
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from src.provenance_pipeline.models.dataset import RawDatasetRecord

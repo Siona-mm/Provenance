@@ -44,6 +44,7 @@ def run() -> dict:
             "fetched": len(records),
             "new_versions": new_versions,
             "already_known": already_known,
+            "skipped": len(result.skipped),
         }
 
     except Exception:
