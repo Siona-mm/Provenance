@@ -8,7 +8,7 @@ from src.provenance_pipeline.storage.postgres_store import (
     mark_pipeline_run_failed,
 )
 
-def run(max_datasets: int = 50) -> dict:
+def run() -> dict:
     conn = get_connection()
     run_id = create_pipeline_run(conn)
 
@@ -16,7 +16,7 @@ def run(max_datasets: int = 50) -> dict:
     already_known = 0
 
     try:
-        records = fetch_eeg_datasets(max_datasets=max_datasets)
+        records = fetch_eeg_datasets()
         print(f"Fetched {len(records)} EEG datasets from OpenNeuro")
 
         for record in records:
