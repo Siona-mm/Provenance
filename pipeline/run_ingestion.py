@@ -8,7 +8,7 @@ from src.provenance_pipeline.storage.postgres_store import (
     mark_pipeline_run_failed,
 )
 
-def run(max_datasets: int = 50) -> dict:
+def run() -> dict:
     conn = get_connection()
     run_id = create_pipeline_run(conn)
 
@@ -16,12 +16,8 @@ def run(max_datasets: int = 50) -> dict:
     already_known = 0
 
     try:
-        result = fetch_eeg_datasets(max_datasets=max_datasets)
-        records = result.records
-        print(f"Fetched {len(records)} EEG datasets from OpenNeuro ({len(result.skipped)} skipped)")
-        for skipped in result.skipped:
-            reason = skipped["errors"][0] if skipped["errors"] else ""
-            print(f"  SKIPPED {skipped['external_id']}: {reason}")
+        records = fetch_eeg_datasets()
+        print(f"Fetched {len(records)} EEG datasets from OpenNeuro")
 
         for record in records:
             dataset_id = upsert_dataset(conn, record.external_id, record.name)
