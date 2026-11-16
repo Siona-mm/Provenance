@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import respx
 import httpx
@@ -52,22 +54,11 @@ def test_fetch_eeg_datasets_filters_non_eeg():
         return_value=httpx.Response(200, json=FAKE_RESPONSE_PAGE)
     )
 
-    results = fetch_eeg_datasets(max_datasets=10).records
+    results = fetch_eeg_datasets().records
 
     assert len(results) == 1
     assert results[0].external_id == "ds000001"
     assert results[0].is_eeg() is True
-
-
-@respx.mock
-def test_fetch_eeg_datasets_stops_at_max_datasets():
-    respx.post(OPENNEURO_GRAPHQL_URL).mock(
-        return_value=httpx.Response(200, json=FAKE_RESPONSE_PAGE)
-    )
-
-    results = fetch_eeg_datasets(max_datasets=1).records
-
-    assert len(results) == 1
 
 
 @respx.mock
@@ -77,7 +68,7 @@ def test_fetch_eeg_datasets_raises_on_graphql_error():
     )
 
     with pytest.raises(RuntimeError):
-        fetch_eeg_datasets(max_datasets=5)
+        fetch_eeg_datasets()
 
 
 GOOD_EDGE = {
@@ -97,16 +88,55 @@ GOOD_EDGE = {
 }
 
 
-def _page(edges, errors):
+def _page(edges, errors=None, has_next=False, end_cursor=None):
     return {
         "data": {
             "datasets": {
                 "edges": edges,
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "pageInfo": {"hasNextPage": has_next, "endCursor": end_cursor},
             }
         },
         "errors": errors,
     }
+
+
+def _edge(dataset_id, modality="eeg"):
+    return {
+        "node": {
+            "id": dataset_id,
+            "name": f"Dataset {dataset_id}",
+            "draft": {
+                "summary": {
+                    "modalities": [modality],
+                    "totalFiles": 1,
+                    "tasks": ["rest"],
+                    "size": 10,
+                }
+            },
+            "analytics": None,
+        }
+    }
+
+
+@respx.mock
+def test_fetch_follows_cursor_across_pages():
+    route = respx.post(OPENNEURO_GRAPHQL_URL).mock(
+        side_effect=[
+            httpx.Response(
+                200, json=_page([_edge("ds000001")], has_next=True, end_cursor="cursor-1")
+            ),
+            httpx.Response(200, json=_page([_edge("ds000002"), _edge("ds000003", "mri")])),
+        ]
+    )
+
+    result = fetch_eeg_datasets()
+
+    assert [r.external_id for r in result.records] == ["ds000001", "ds000002"]
+    assert route.call_count == 2
+    first_request = json.loads(route.calls[0].request.content)
+    second_request = json.loads(route.calls[1].request.content)
+    assert first_request["variables"]["cursor"] is None
+    assert second_request["variables"]["cursor"] == "cursor-1"
 
 
 @respx.mock
@@ -126,7 +156,7 @@ def test_failed_dataset_is_skipped_and_reported_not_fatal():
         return_value=httpx.Response(200, json=_page([GOOD_EDGE, broken_edge], errors))
     )
 
-    result = fetch_eeg_datasets(max_datasets=10)
+    result = fetch_eeg_datasets()
 
     assert [r.external_id for r in result.records] == ["ds000001"]
     assert len(result.skipped) == 1                    # two errors, one dataset
@@ -140,7 +170,7 @@ def test_null_node_is_skipped_with_unknown_id():
         return_value=httpx.Response(200, json=_page([GOOD_EDGE, {"node": None}], errors))
     )
 
-    result = fetch_eeg_datasets(max_datasets=10)
+    result = fetch_eeg_datasets()
 
     assert [r.external_id for r in result.records] == ["ds000001"]
     assert len(result.skipped) == 1
@@ -155,4 +185,15 @@ def test_error_not_tied_to_a_dataset_still_aborts():
     )
 
     with pytest.raises(RuntimeError):
-        fetch_eeg_datasets(max_datasets=10)
+        fetch_eeg_datasets()
+    
+@respx.mock
+def test_null_node_without_error_is_reported_not_a_crash():
+    respx.post(OPENNEURO_GRAPHQL_URL).mock(
+        return_value=httpx.Response(200, json=_page([GOOD_EDGE, {"node": None}]))
+    )
+
+    result = fetch_eeg_datasets()
+
+    assert [r.external_id for r in result.records] == ["ds000001"]
+    assert len(result.skipped) == 1
