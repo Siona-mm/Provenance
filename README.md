@@ -13,17 +13,19 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: the first 50 EEG datasets returned by OpenNeuro's listing
-(ds001785 to ds003555). This is not a random sample of OpenNeuro.
+Full Run: 471 OpenNeuro datasets, 421 new versions, 50 already known.
 
 - 1 dataset still has template placeholder text in its name and a task label
-- 3 datasets document no tasks at all
-- 2 pairs of datasets were flagged as candidate duplicates by the
-  cross-dataset check (ds002791 / ds003420 and ds002833 / ds003421). Each
-  pair has near-identical names, sizes (within 0.005% and 0.47%), and task
-  metadata. Manual review of the OpenNeuro pages confirmed that both pairs
-  are different versions of the same dataset
-  ([what you compared, e.g. authors and descriptions]).
+- 9 datasets document no tasks at all
+- 7 pairs of datasets were flagged as candidate duplicates by the
+  cross-dataset check. Besides ds002791 / ds003420 and ds002833 / ds003421, 
+  also found were ds005872/ds007338, ds007314/ds007315, ds007666/ds007667, 
+  ds007823/ds008082 and ds007895/ds007949.
+  Each pair has near-identical (if not identical) names, 
+  sizes (within 0.005% and 0.47%), and task metadata. Manual review of the
+  OpenNeuro pages confirmed that both pairs are different versions of the same
+  dataset.
+  
 
 ## Architecture
 
@@ -86,10 +88,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 
 ## Known limitations
 
-- Ingestion is capped at 50 datasets, taken from the start of OpenNeuro's
-  listing, so results describe that sample and not all EEG datasets
-- A GraphQL error on any single dataset aborts the whole fetch. Skipping and
-  reporting failed datasets is planned
+- A GraphQL error doesn't abort the whole ingestion. A broken dataset returns 
+`node: None` and is skipped when ingesting.
 - All datasets are versioned as `draft`; real snapshot tags are not tracked yet
 - Duplicate detection uses a heuristic tuned on a 50-dataset sample. Both
   flagged pairs were confirmed on manual review, but two pairs is too few
