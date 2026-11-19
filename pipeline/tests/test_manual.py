@@ -38,3 +38,12 @@ def test_missing_external_id_raises_validation_error():
             name="Missing the ID field",
             fetched_at=datetime.now(timezone.utc),
         )
+
+
+def test_summary_reads_camelcase_total_files_from_api():
+    record = RawDatasetRecord(
+        external_id="ds000001",
+        summary={"modalities": ["EEG"], "totalFiles": 10},
+        fetched_at=datetime.now(timezone.utc),
+    )
+    assert record.summary.total_files == 10
