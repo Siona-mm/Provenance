@@ -152,13 +152,18 @@ and that fixture removes the `pipeline_runs` and results they create.
   list likely means no such labels were found, not that the study had no tasks.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
+- Versions are immutable, so a model fix does not repair data that is already
+  stored. Dev data was wiped and re-ingested. A backfill path would be needed
+  before production.
 
 ## Bugs that taught something
 
 - **`totalFiles` silently dropped.** The API sends camelCase, the model
   declared snake_case, and Pydantic ignores unknown keys by default. Every
-  record had `total_files=None` and nothing failed. Fixed with an alias, plus a
-  test. `extra="forbid"` would make this fail loudly.
+  stored version had `total_files` null for weeks, and nothing flagged a field
+  that was null in 100% of records. The fix is an alias plus a test, and
+  because stored versions are immutable it also required wiping and
+  re-ingesting the dev data. `extra="forbid"` would make this fail loudly.
 - **A misplaced `break`.** The pagination check sat inside the inner `for`
   loop and only exited that loop. Manual runs hid it because the first page
   already satisfied the limit. A mocked test with a larger limit exposed it.
