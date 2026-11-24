@@ -31,8 +31,10 @@ def test_failed_dataset_is_skipped_and_the_loop_continues(db_conn, cleanup_datas
             raise ListingError("boom")
         return LISTING
 
-    # the failing dataset comes first, to prove the loop carries on after it
-    result = sync_file_listings(db_conn, None, [bad, good], fetch=fake_fetch)
+   
+    result = sync_file_listings(
+        db_conn, None, [bad, good], fetch=fake_fetch, sleep=lambda seconds: None
+    )
 
     assert result.fetched == 1
     assert [s["external_id"] for s in result.skipped] == ["test-ds-sync-bad"]
@@ -80,3 +82,56 @@ def test_progress_callback_runs_once_per_version(db_conn, cleanup_dataset):
     )
 
     assert calls == [(1, 2), (2, 2)]
+
+
+def test_transient_failure_is_retried_then_succeeds(db_conn, cleanup_dataset):
+    version = _version(db_conn, cleanup_dataset, "test-ds-sync-retry")
+    attempts, delays = [], []
+
+    def flaky_fetch(client, dataset_id):
+        attempts.append(dataset_id)
+        if len(attempts) < 3:
+            raise ListingError("fetch failed")
+        return LISTING
+
+    result = sync_file_listings(
+        db_conn, None, [version], fetch=flaky_fetch, sleep=delays.append
+    )
+
+    assert result.fetched == 1
+    assert result.skipped == []
+    assert len(attempts) == 3
+    assert delays == [2, 5]
+
+
+def test_dataset_is_skipped_after_all_attempts_fail(db_conn, cleanup_dataset):
+    version = _version(db_conn, cleanup_dataset, "test-ds-sync-giveup")
+    attempts = []
+
+    def always_fails(client, dataset_id):
+        attempts.append(dataset_id)
+        raise ListingError("fetch failed")
+
+    result = sync_file_listings(
+        db_conn, None, [version], fetch=always_fails, sleep=lambda seconds: None
+    )
+
+    assert len(attempts) == 3
+    assert result.fetched == 0
+    assert len(result.skipped) == 1
+
+
+def test_malformed_id_is_not_retried(db_conn, cleanup_dataset):
+    version = _version(db_conn, cleanup_dataset, "test-ds-sync-noretry")
+    attempts = []
+
+    def bad_id(client, dataset_id):
+        attempts.append(dataset_id)
+        raise ValueError("Invalid dataset ID")
+
+    result = sync_file_listings(
+        db_conn, None, [version], fetch=bad_id, sleep=lambda seconds: None
+    )
+
+    assert len(attempts) == 1
+    assert len(result.skipped) == 1
