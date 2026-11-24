@@ -20,8 +20,10 @@ adding a check over those fields needs no re-crawl. A check over a new field
 needs a query change and a re-fetch. Storing the response untouched would
 avoid that, at the cost of a stored shape that follows the API's naming.
 
-**No Spark, no Kafka.** The data is about 470 small metadata documents and the
-workload is a weekly batch. Neither tool would solve a problem this project has.
+**No Spark, no Kafka.** The workload is a weekly batch over a few hundred
+metadata documents and 474 file listings. The largest single response is about
+7 MB and the whole listing table is 14 MB. Neither tool would solve a problem
+this project has.
 
 **Backend deferred, planned as Node/TypeScript.** The pipeline and its
 findings come first. A read-only API will read the tables the pipeline writes
@@ -47,10 +49,71 @@ failed to load would be filtered out as "not EEG" and disappear without a
 trace. Skipped datasets can't be classified as EEG or not (7 in the first
 full fetch).
 
+## File listings and recordings
+
+**Metadata and file lists only, never the recordings.** The corpus is roughly
+30 TB by OpenNeuro's own size field, so the pipeline reads one file list per
+dataset (one GraphQL call, 1 to 9 seconds in measurements, largest response
+about 7 MB) instead of downloading data. Signal-level checks, if added, would
+sample a few files per dataset.
+
+**Listings live in their own table, one row per dataset version, as JSONB.**
+`dataset_file_listings` (migration V9) keeps raw paths, sizes and the annexed
+flag. Checks read `raw_metadata` for every version on every run, so a listing
+stays out of that row. The whole table is 14 MB for 474 listings. Rejected:
+one row per file, which means hundreds of thousands of rows, most of them
+sidecar files that no check reads.
+
+**A listing is a snapshot of a draft, overwritten on re-fetch.** Versions are
+labeled `draft`, and a draft keeps changing, so this table means "the file tree
+as of `fetched_at`", unlike the immutable version rows. Real snapshot tags
+would be the fix.
+
+**A listing is complete or absent, never partial.** Any GraphQL error, HTTP
+error, timeout or unparsable body raises, even when the response also carries
+some data. A partial listing would make a later check report files as missing
+when they exist. The dataset id is validated against `ds` plus digits before it
+goes into the query string.
+
+**Transient failures are retried, persistent ones are skipped and reported.**
+On the first full pass 42 of 468 requests (9%) failed with a server-side
+"fetch failed" error, all within the first third of the run, and all 42
+succeeded on a rerun. The loop now retries twice (after 2 s, then 5 s) and
+skips a dataset only after the third failure. A skipped dataset has no listing
+row, so the "versions missing a listing" query picks it up on the next run.
+A malformed id is not retried, and unexpected exceptions are not caught, so a
+bug cannot hide as a skipped dataset.
+
+**Recordings are derived from the listing by a pure function.**
+`find_recordings` turns paths into (subject, session, file) records and is
+tested with paths taken from real datasets. The header file is the recording
+(`.edf`, `.bdf`, `.set`, `.vhdr`). BrainVision companions (`.vmrk`, `.eeg`) and
+EEGLAB `.fdt` are not counted, so one recording counts once. Anything below a
+`derivatives`, `sourcedata` or `code` folder is ignored at any depth. The
+extension list and the folder list come from my reading of the BIDS spec and
+should be checked against it. EEG files outside a top-level `sub-*` folder
+cannot be stored, because `recordings.subject_label` is NOT NULL, so they are
+counted and reported instead of failing the run.
+
+**Recordings are upserted and stale rows deleted, never rebuilt from scratch.**
+Deleting and re-inserting would give every recording a new id, and
+`check_results.recording_id` cascades on delete, so each refresh would erase
+per-recording results. Because the listings are stored, a change to the parser
+is applied with `run_rebuild_recordings.py`, with no network access.
+
+**The listing's file count is not compared with OpenNeuro's summary count.**
+They never match: 0 of 473 non-empty listings equal the summary's
+`totalFiles`. Excluding `derivatives`, `sourcedata`, `code` and dotfiles puts
+392 of 473 (83%) within 5 files, against 212 (45%) without the exclusion, so
+the summary mostly counts the raw dataset. About 80 datasets still differ by
+more than 5, and the reason is unknown. A "counts must match" check would fail
+on nearly every dataset.
+
 ## Idempotency and versioning
 
 **Every write path is idempotent.** Datasets upsert on `external_id`,
-versions on `(dataset_id, version_label)`, and check results on
+versions on `(dataset_id, version_label)`, listings on `dataset_version_id`,
+recordings on `(dataset_version_id, file_path)`, and check results on
 `(check, dataset_version, recording, rule_version)`.
 
 **One result row per rule version, overwritten on re-run.** Re-running the
@@ -86,10 +149,11 @@ check crashes, every version gets an `error` row.
 candidate when normalized names match, sizes are within 1%, and task sets are
 equal. Name alone flagged unrelated datasets (`Rest`, `SimonConflict`), and
 the size condition removed them. The 1% tolerance was chosen while looking at
-the first 50 datasets. On the full set of about 470 it flagged 7 pairs.
-7 of the 7 were confirmed by comparing the OpenNeuro pages, which is the
-only precision estimate available. Seven pairs is a small sample, and matching
-on name first cannot find copies that were renamed.
+the first 50 datasets. On the full set it flagged 7 pairs. Two were compared
+by hand on the OpenNeuro pages and both were confirmed, and the other five
+have not been reviewed, so there is no precision estimate yet. Matching on name
+first cannot find copies that were renamed. The stored file listings would allow
+a stronger comparison (file names and sizes), which is a possible later step.
 
 ## Orchestration
 
@@ -116,35 +180,53 @@ queryable on their own. Asset checks would keep them as orchestration state.
 **Run counts are attached to each asset as metadata.** The reshaping of the
 runner's counters is a pure function, so it is unit-tested without a database.
 
-**Two Dagster jobs and two weekly schedules, one per asset.** Ingestion runs
-Mondays at 06:00 UTC and the checks at 07:00 UTC. The weekly cadence is an
-assumption about how often datasets appear, not a measured rate.
-Separate jobs let the checks be re-run on their own, for example after
-adding a check or bumping a `rule_version`, without repeating an OpenNeuro
-crawl. Tradeoff: the schedules no longer enforce order, so correctness
-depends on the time gap. If ingestion fails or runs late, the checks evaluate
-the previous week's stored data, which is harmless because checks are
-idempotent. Rejected: a single job containing both assets, which enforces
-order but forces a re-crawl on every re-check. Possible later improvement: a
-sensor that triggers the checks when ingestion succeeds.
+**Three jobs and three weekly schedules, one per asset.** Ingestion runs
+Mondays at 06:00 UTC, file listings at 06:30 and checks at 07:00. The weekly
+cadence is an assumption about how often datasets appear: the EEG listing grew
+from 470 datasets in the first uncapped fetch to 474 on 2026-11-19, which is a
+small number of observations. Separate jobs let any stage be re-run on its own,
+for example the checks after adding a check or bumping a `rule_version`, without
+repeating an OpenNeuro crawl. Tradeoff: the schedules no longer enforce order,
+so correctness depends on the time gaps. If an earlier stage fails or runs late,
+the later one evaluates the previous week's stored data, which is harmless
+because every stage is idempotent. The weekly listing run fetches only
+versions that have no listing yet, so existing listings are not refreshed.
+Rejected: a single job containing every asset, which enforces order but forces a
+re-crawl on every re-check. Possible later improvement: a sensor that triggers
+each stage when the previous one succeeds. `check_results` does not depend on
+`file_listings` yet, because no check reads the listings.
 
 ## Testing
 
 **Pure logic is tested without a database.** Checks take plain dicts, the
-OpenNeuro client is tested against mocked HTTP responses, and result
-reshaping is a pure function. Only tests that request `db_conn` need Postgres,
-and that fixture removes the `pipeline_runs` and results they create.
+OpenNeuro clients are tested against mocked HTTP responses (including a
+two-page pagination test), path parsing is a pure function, and result
+reshaping is a pure function. The listing sync takes its fetch function and its
+sleep function as parameters, so retry tests run in milliseconds. Only tests
+that request `db_conn` or `cleanup_dataset` need Postgres, and `db_conn` also
+removes the `pipeline_runs` and results they create.
 
 ## Known limitations
 
 - Every dataset is versioned as `draft`. A later change to a draft is not
   detected, because existing versions are skipped. Real snapshot tags are
   the fix.
+- Versions are immutable, so a model fix does not repair data that is already
+  stored. Dev data was wiped and re-ingested after the `totalFiles` fix. A
+  backfill path would be needed before production.
+- File listings are fetched once and never refreshed, so a changed draft is not
+  detected.
+- An empty listing is stored as valid. `ds008837` reports 158 files in its
+  summary, and its draft listing was empty on two separate fetches. A check
+  should flag it, and the sync does not retry it.
 - Tests that use the database share the dev database. The cleanup fixture
   removes the runs they create, but running pytest during a real pipeline run
   could delete that run's row. A separate test database is the proper fix.
-- The `run()` entrypoints and the Dagster assets are not covered by automated
-  tests. Their pure parts are tested, and the entrypoints themselves are thin.
+- The `run()` entrypoints, the rebuild script and the Dagster definitions are
+  not covered by automated tests. Their pure parts are tested, and the
+  entrypoints themselves are thin.
+- An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
+  row marked `running`. The next run is unaffected.
 - Each result is committed individually. That is fine at about 470 datasets
   (roughly 1,400 results per run) and should be batched at larger scale.
 - `empty_tasks` is a weak signal. OpenNeuro's task list appears to come from
@@ -152,9 +234,9 @@ and that fixture removes the `pipeline_runs` and results they create.
   list likely means no such labels were found, not that the study had no tasks.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
-- Versions are immutable, so a model fix does not repair data that is already
-  stored. Dev data was wiped and re-ingested. A backfill path would be needed
-  before production.
+- There is no CI. The suite is run by hand before merging, and one merge
+  reached `main` with five failing tests, after a conflict resolution had
+  silently reverted a fix.
 
 ## Bugs that taught something
 
@@ -167,6 +249,13 @@ and that fixture removes the `pipeline_runs` and results they create.
 - **A misplaced `break`.** The pagination check sat inside the inner `for`
   loop and only exited that loop. Manual runs hid it because the first page
   already satisfied the limit. A mocked test with a larger limit exposed it.
+- **A fix lost in a merge.** The skip-and-report change was reverted when a
+  conflict was resolved in favor of the other side, and the merge went through
+  with five failing tests. The suite caught it when run by hand afterward.
+- **Derivatives hidden by a wrapper folder.** The recording parser only
+  checked the first path segment against the ignored folders, so
+  `openneuro_upload/derivatives/...` was not ignored. Fixed with a test, and
+  the stored recordings were re-derived from the saved listings.
 - **`Json()` placed inside the SQL string.** Python-side wrappers belong in
   the parameters tuple, and the SQL text may only contain names and
   placeholders.

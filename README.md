@@ -1,8 +1,9 @@
 # Provenance
 
 A data-quality pipeline for open EEG research datasets. It ingests dataset
-metadata from OpenNeuro, runs versioned quality checks, and stores every
-result with its evidence so findings are queryable and reproducible.
+metadata and file listings from OpenNeuro, runs versioned quality checks, and
+stores every result with its evidence so findings are queryable and
+reproducible. It never downloads the recordings themselves.
 
 ## Why
 
@@ -13,72 +14,105 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: all EEG datasets in OpenNeuro's listing as of [date of run], 471
-ingested. 1 more dataset could not be retrieved from the API and was
-excluded.
+Sample: all 474 EEG datasets in OpenNeuro's listing as of 2026-11-19 (about
+827,000 files and roughly 30 TB by OpenNeuro's own counts). 2 further
+datasets could not be retrieved from the API and are excluded. File listings
+were fetched between 2026-11-22 and 2026-11-24.
+
+**Metadata checks**
 
 - 1 dataset still has template placeholder text in its name and a task label
 - 9 datasets document no tasks at all
-- 7 pairs of datasets were flagged as candidate duplicates by the
-  cross-dataset check. Each pair has a matching normalized name, matching
-  task metadata, and sizes within [max gap]% of each other.
+- 7 pairs of datasets were flagged as candidate duplicates. Each pair has a
+  matching normalized name, matching task metadata, and sizes within 0.47% of
+  each other.
 
 | Pair | Size gap | Manual review |
 |---|---|---|
 | ds002791 / ds003420 | 0.005% | Different versions of the same dataset |
 | ds002833 / ds003421 | 0.468% | Different versions of the same dataset |
-| ds005872 / ds007338 | 0.006% | Identical datasets |
-| ds007314 / ds007315 | 0.000% | Identical datasets |
-| ds007666 / ds007667 | 0.000% | Identical datasets |
-| ds007823 / ds008082 | 0.000% | Identical datasets |
-| ds007895 / ds007949 | 0.000% | Identical datasets |
+| ds005872 / ds007338 | 0.006% | Not reviewed |
+| ds007314 / ds007315 | 0.0% | Not reviewed |
+| ds007666 / ds007667 | 0.0% | Not reviewed |
+| ds007823 / ds008082 | 0.0% | Not reviewed |
+| ds007895 / ds007949 | 0.0% | Not reviewed |
 
-5 of 7 flagged pairs were confirmed as the same dataset on manual review.
+Both pairs reviewed by hand were confirmed. Two of seven is too few to estimate
+how often the heuristic is right.
 
+**File-tree findings**
+
+- 106,570 EEG recordings found across the 474 datasets from their file lists.
+  The largest dataset has 62,640 files, 6,483 recordings and 364 subjects.
+- 62 recordings are not under a top-level `sub-*` folder. 32 of them are in
+  `ds004584`, where the whole dataset sits inside a `LTAE_Rest_BIDS/` folder
+  [and the other 30 are in ...].
+- `ds008837` reports 158 files in OpenNeuro's summary, but its draft file
+  listing was empty on two separate fetches.
+- A dataset's file count never equals OpenNeuro's summary count (0 of 473).
+  Excluding `derivatives`, `sourcedata`, `code` and dotfiles, 83% are within 5
+  files, so the summary mostly counts the raw dataset.
+
+**About the data source**
+
+- 42 of 468 file-list requests (9%) failed on the first pass with a
+  server-side error, all within the first third of the run. All 42 succeeded
+  on a rerun, so the sync now retries before it skips a dataset.
 
 ## Architecture
 
 ```
 OpenNeuro GraphQL API
-        |  extract (httpx, paginated)
-        v
-Pydantic validation + EEG filter      <- transform
-        |
-        v
-PostgreSQL  <- load (idempotent upserts, raw metadata kept as JSONB)
-        |
-        v
-Check runner -> check_results (status, severity, evidence, rule_version)
+   |
+   |-- dataset listing (paginated) --> validate + EEG filter --> datasets, dataset_versions
+   |
+   '-- file listing per dataset (retries) --> dataset_file_listings (JSONB)
+                                                    |
+                                        find_recordings (pure function)
+                                                    v
+                                                recordings
+
+Check runner (reads dataset_versions) --> check_results (status, severity, evidence, rule_version)
 ```
 
 - **Schema** is managed by Flyway migrations in `db/migrations`, owned by no
   single service.
 - **Checks** implement a small interface and are registered in the runner.
   Each result records the rule version that produced it.
-- **Idempotent**: re-running ingestion or checks never creates duplicate rows.
-- **Orchestration**: Dagster defines two assets (`eeg_datasets`,
-  `check_results`), each with its own job and weekly schedule (Mondays
-  06:00 and 07:00 UTC). Each run reports its counts as asset metadata.
+- **Idempotent**: re-running ingestion, listings or checks never creates
+  duplicate rows.
+- **File listings** are stored raw as JSONB. Recordings are derived from them
+  by a tested pure function and can be re-derived without network access.
+- **Orchestration**: Dagster defines three assets (`eeg_datasets`,
+  `file_listings`, `check_results`), each with its own job and weekly schedule
+  (Mondays 06:00, 06:30 and 07:00 UTC). Each run reports its counts as asset
+  metadata.
 
 ## Run it
 
 ```bash
 docker compose up -d
 flyway -configFiles=db/flyway.conf migrate
+docker compose exec -T postgres psql -U provenance -d provenance < db/seed/checks_seed.sql
 cd pipeline
 cp .env.example .env
 pip install -r requirements.txt
 ```
 
-Run the pipeline with scripts:
+The seed step loads the check catalog and needs a Bash-style shell (Git Bash,
+Linux or macOS). Then run the pipeline with scripts:
 
 ```bash
-python run_ingestion.py
+python run_ingestion.py        # dataset metadata
+python run_file_listings.py    # file lists and recordings (15 to 45 minutes the first time)
 python run_checks.py
 pytest tests/
 ```
 
-Or through Dagster, which provides the UI, run history, and schedules:
+`python run_rebuild_recordings.py` re-derives recordings from the stored
+listings after a change to the parser.
+
+Or run it through Dagster, which provides the UI, run history, and schedules:
 
 ```bash
 dagster dev -f definitions.py   # then open http://localhost:3000
@@ -91,22 +125,26 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Ingestion from OpenNeuro (draft versions)
 - [x] Structural checks: `placeholder_metadata`, `empty_tasks`
 - [x] Cross-dataset duplicate-candidate check
+- [x] File listings and EEG recordings (474 datasets, 106,570 recordings)
 - [x] Dagster assets, jobs, and weekly schedules
+- [ ] File-tree checks (candidates: empty listing, missing root files,
+      incomplete BrainVision sets, BIDS root inside a wrapper folder)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
-
 
 ## Known limitations
 
 - Datasets that OpenNeuro's API fails to return are skipped and reported, not
-  ingested (1 in the latest run), so the results exclude them
-- All datasets are versioned as `draft`; real snapshot tags are not tracked yet
+  ingested (2 in the latest run), so the results exclude them
+- All datasets are versioned as `draft`, and file listings are fetched once and
+  never refreshed, so later changes to a dataset are not detected
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
-  first 50 datasets and then applied to all 471. Precision is 7 of 7 on
-  manual review, so it is an estimate from a small number of pairs
-- Schedules only fire while Dagster is running, and the two schedules do not
-  enforce order (checks run one hour after ingestion)
-
+  first 50 datasets, and only 2 of the 7 flagged pairs have been reviewed
+- An empty file listing is stored as valid, so it needs a check to be flagged
+- The run entrypoints and Dagster definitions have no automated tests, and
+  there is no CI, so the suite is run by hand before merging
+- Schedules only fire while Dagster is running, and the three schedules do not
+  enforce order
 
 See [docs/decisions.md](docs/decisions.md) for design decisions and rejected
 alternatives.
