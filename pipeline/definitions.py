@@ -2,6 +2,7 @@ import dagster as dg
 
 import run_ingestion
 import run_checks
+import run_file_listings
 
 
 @dg.asset(
@@ -15,10 +16,30 @@ def eeg_datasets() -> dg.MaterializeResult:
             "fetched": result["fetched"],
             "new_versions": result["new_versions"],
             "already_known": result["already_known"],
-            "pipeline_run_id": result["pipeline_run_id"],
             "skipped": result["skipped"],
+            "pipeline_run_id": result["pipeline_run_id"],
         }
     )
+
+
+@dg.asset(
+    deps=[eeg_datasets],
+    group_name="provenance",
+    description="File trees and recordings for each dataset version, fetched from OpenNeuro",
+)
+def file_listings() -> dg.MaterializeResult:
+    result = run_file_listings.run()
+    return dg.MaterializeResult(
+        metadata={
+            "requested": result["requested"],
+            "fetched": result["fetched"],
+            "skipped": result["skipped"],
+            "recordings_stored": result["recordings_stored"],
+            "recordings_without_subject": result["recordings_without_subject"],
+            "pipeline_run_id": result["pipeline_run_id"],
+        }
+    )
+
 
 
 @dg.asset(
@@ -43,12 +64,21 @@ def check_results() -> dg.MaterializeResult:
 
 
 eeg_datasets_job = dg.define_asset_job(name="eeg_datasets_job", selection="eeg_datasets")
+file_listings_job = dg.define_asset_job(name="file_listings_job", selection="file_listings")
 check_results_job = dg.define_asset_job(name="check_results_job", selection="check_results")
 
 weekly_eeg_datasets_run = dg.ScheduleDefinition(
     name="weekly_refresh_eeg_datasets",
     job=eeg_datasets_job,
-    cron_schedule="0 6 * * 1",        
+    cron_schedule="0 6 * * 1",       
+    execution_timezone="UTC",
+    default_status=dg.DefaultScheduleStatus.RUNNING,
+)
+
+weekly_file_listings_run = dg.ScheduleDefinition(
+    name="weekly_refresh_file_listings",
+    job=file_listings_job,
+    cron_schedule="30 6 * * 1",       
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
@@ -56,13 +86,13 @@ weekly_eeg_datasets_run = dg.ScheduleDefinition(
 weekly_check_results_run = dg.ScheduleDefinition(
     name="weekly_refresh_check_results",
     job=check_results_job,
-    cron_schedule="0 7 * * 1",       
+    cron_schedule="0 7 * * 1",        
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
 
 defs = dg.Definitions(
-    assets=[eeg_datasets, check_results],
-    jobs=[eeg_datasets_job, check_results_job],
-    schedules=[weekly_eeg_datasets_run, weekly_check_results_run],
+    assets=[eeg_datasets, file_listings, check_results],
+    jobs=[eeg_datasets_job, file_listings_job, check_results_job],
+    schedules=[weekly_eeg_datasets_run, weekly_file_listings_run, weekly_check_results_run],
 )
