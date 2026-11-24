@@ -73,3 +73,31 @@ def test_eeg_file_outside_a_subject_folder_has_no_subject():
 def test_directory_entries_are_ignored():
     result = find_recordings([f("sub-01/eeg/sub-01_task-rest_eeg.edf", directory=True)])
     assert result == []
+
+
+def test_derivatives_below_a_wrapper_folder_are_excluded():
+    result = find_recordings([
+        f("openneuro_upload/derivatives/eeglab/sub-01/eeg/sub-01_task-soundscape_eeg.set")
+    ])
+    assert result == []
+
+
+def test_sourcedata_and_code_are_excluded_at_any_depth():
+    result = find_recordings([
+        f("wrapper/sourcedata/sub-01/eeg/sub-01_task-rest_eeg.edf"),
+        f("wrapper/code/sub-01/eeg/sub-01_task-rest_eeg.edf"),
+    ])
+    assert result == []
+
+
+def test_a_file_name_containing_an_ignored_word_is_not_excluded():
+    # the folder names are compared as whole path segments, not as substrings
+    result = find_recordings([f("sub-01/eeg/derivatives_task_eeg.edf")])
+    assert len(result) == 1
+
+
+def test_wrapper_folder_leaves_the_subject_empty():
+    result = find_recordings([f("LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.set")])
+
+    assert len(result) == 1
+    assert result[0].subject_label is None

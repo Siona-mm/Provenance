@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
 RECORDING_EXTENSIONS = {"edf", "bdf", "set", "vhdr"}
-IGNORED_TOP_FOLDERS = {"derivatives", "sourcedata", "code"}
+
+IGNORED_FOLDERS = {"derivatives", "sourcedata", "code"}
 
 
 @dataclass
@@ -17,9 +18,9 @@ def find_recordings(files: list[dict]) -> list[Recording]:
     for entry in files:
         if entry.get("directory"):
             continue
-        entry_filename = entry.get("filename", "")
+        entry_filename = entry.get("filename") or ""
         parts = entry_filename.split("/")
-        if parts[0] in IGNORED_TOP_FOLDERS:
+        if any(part in IGNORED_FOLDERS for part in parts[:-1]):
             continue
 
         name = parts[-1]
