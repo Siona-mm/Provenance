@@ -1,6 +1,7 @@
 import psycopg2
 import psycopg2.extras
 from src.provenance_pipeline.config import DATABASE_URL
+from src.provenance_pipeline.bids import Recording
 
 def get_connection():
     return psycopg2.connect(DATABASE_URL)
@@ -175,3 +176,80 @@ def upsert_check_result(
         )
 
     conn.commit()
+
+
+def upsert_file_listing(conn, dataset_version_id: int, listing: list[dict]) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dataset_file_listings
+                (dataset_version_id, file_count, listing)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (dataset_version_id)
+            DO UPDATE SET
+                file_count = EXCLUDED.file_count,
+                listing = EXCLUDED.listing,
+                fetched_at = now();
+            """,
+            (dataset_version_id, len(listing), psycopg2.extras.Json(listing)),
+        )
+    conn.commit()
+
+
+def get_versions_missing_listing(conn) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT dv.id, d.external_id
+            FROM dataset_versions dv
+            JOIN datasets d ON d.id = dv.dataset_id
+            LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = dv.id
+            WHERE fl.dataset_version_id IS NULL
+            ORDER BY d.external_id;
+            """
+        )
+        rows = cur.fetchall()
+    return [{"id": row[0], "external_id": row[1]} for row in rows]
+
+
+def upsert_recordings(
+    conn, dataset_version_id: int, recordings: list[Recording]
+) -> tuple[int, int]:
+    """
+    Make the recordings table match `recordings` for one version.
+    Returns (stored, skipped). Recordings without a subject can't be stored
+    because recordings.subject_label is NOT NULL, so they are counted instead.
+    """
+    storable = [r for r in recordings if r.subject_label is not None]
+    skipped = len(recordings) - len(storable)
+
+    rows = [
+        (dataset_version_id, r.subject_label, r.session_label, r.file_path)
+        for r in storable
+    ]
+    kept_paths = [r.file_path for r in storable]
+
+    with conn.cursor() as cur:
+        if rows:
+            psycopg2.extras.execute_values(
+                cur,
+                """
+                INSERT INTO recordings
+                    (dataset_version_id, subject_label, session_label, file_path)
+                VALUES %s
+                ON CONFLICT (dataset_version_id, file_path)
+                DO UPDATE SET
+                    subject_label = EXCLUDED.subject_label,
+                    session_label = EXCLUDED.session_label;
+                """,
+                rows,
+            )
+        cur.execute(
+            """
+            DELETE FROM recordings
+            WHERE dataset_version_id = %s AND file_path <> ALL(%s::text[]);
+            """,
+            (dataset_version_id, kept_paths),
+        )
+    conn.commit()
+    return len(storable), skipped
