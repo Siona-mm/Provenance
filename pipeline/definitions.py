@@ -43,7 +43,7 @@ def file_listings() -> dg.MaterializeResult:
 
 
 @dg.asset(
-    deps=[eeg_datasets],
+    deps=[eeg_datasets, file_listings],
     group_name="provenance",
     description="Quality check results for every stored dataset version",
 )
@@ -59,6 +59,7 @@ def check_results() -> dg.MaterializeResult:
             "error": by_status.get("error", 0),
             "by_check": result["by_check"],
             "pipeline_run_id": result["pipeline_run_id"],
+            "not_evaluated": by_status.get("not_evaluated", 0),
         }
     )
 
