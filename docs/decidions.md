@@ -47,7 +47,7 @@ Rejected: raising on any error, because one broken upstream dataset would
 fail every weekly run; and ignoring errors, because a dataset whose summary
 failed to load would be filtered out as "not EEG" and disappear without a
 trace. Skipped datasets can't be classified as EEG or not (7 in the first
-full fetch).
+full fetch, and the same 7 again on 2026-11-27).
 
 ## File listings and recordings
 
@@ -77,7 +77,7 @@ goes into the query string.
 
 **Transient failures are retried, persistent ones are skipped and reported.**
 On the first full pass 42 of 468 requests (9%) failed with a server-side
-"fetch failed" error, all within the first third of the run, and all 42
+"fetch failed" error, all within the first 175 of the 468 requests, and all 42
 succeeded on a rerun. The loop now retries twice (after 2 s, then 5 s) and
 skips a dataset only after the third failure. A skipped dataset has no listing
 row, so the "versions missing a listing" query picks it up on the next run.
@@ -90,10 +90,10 @@ tested with paths taken from real datasets. The header file is the recording
 (`.edf`, `.bdf`, `.set`, `.vhdr`). BrainVision companions (`.vmrk`, `.eeg`) and
 EEGLAB `.fdt` are not counted, so one recording counts once. Anything below a
 `derivatives`, `sourcedata` or `code` folder is ignored at any depth. The
-extension list and the folder list come from my reading of the BIDS spec and
-should be checked against it. EEG files outside a top-level `sub-*` folder
-cannot be stored, because `recordings.subject_label` is NOT NULL, so they are
-counted and reported instead of failing the run.
+extension list and the folder list were written from memory of the BIDS spec
+and have not been checked against it yet. EEG files outside a top-level `sub-*`
+folder cannot be stored, because `recordings.subject_label` is NOT NULL, so they
+are counted and reported instead of failing the run.
 
 **Recordings are upserted and stale rows deleted, never rebuilt from scratch.**
 Deleting and re-inserting would give every recording a new id, and
@@ -183,8 +183,10 @@ runner's counters is a pure function, so it is unit-tested without a database.
 **Three jobs and three weekly schedules, one per asset.** Ingestion runs
 Mondays at 06:00 UTC, file listings at 06:30 and checks at 07:00. The weekly
 cadence is an assumption about how often datasets appear: the EEG listing grew
-from 470 datasets in the first uncapped fetch to 474 on 2026-11-19, which is a
-small number of observations. Separate jobs let any stage be re-run on its own,
+from 470 datasets in the first uncapped fetch to 474 on 2026-11-19 and 477 on
+2026-11-27, about 3 to 4 new datasets a week across three observations. So a
+weekly run does find new datasets, but three observations is a small basis for
+the cadence. Separate jobs let any stage be re-run on its own,
 for example the checks after adding a check or bumping a `rule_version`, without
 repeating an OpenNeuro crawl. Tradeoff: the schedules no longer enforce order,
 so correctness depends on the time gaps. If an earlier stage fails or runs late,
