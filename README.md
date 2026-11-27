@@ -14,10 +14,12 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: all 474 EEG datasets in OpenNeuro's listing as of 2026-11-19 (about
-827,000 files and roughly 30 TB by OpenNeuro's own counts). 2 further
-datasets could not be retrieved from the API and are excluded. File listings
-were fetched between 2026-11-22 and 2026-11-24.
+Sample: the 474 EEG datasets in OpenNeuro's listing on 2026-11-19 (about
+827,000 files and roughly 30 TB by OpenNeuro's own counts). File listings were
+fetched between 2026-11-22 and 2026-11-24. A fetch on 2026-11-27 returned 477
+datasets, so these numbers describe the earlier snapshot. 7 further datasets
+fail to load from the API and are excluded (the same 7 in the first full fetch
+and on 2026-11-27), so it is unknown whether they are EEG.
 
 **Metadata checks**
 
@@ -42,22 +44,28 @@ how often the heuristic is right.
 
 **File-tree findings**
 
-- 106,570 EEG recordings found across the 474 datasets from their file lists.
-  The largest dataset has 62,640 files, 6,483 recordings and 364 subjects.
-- 62 recordings are not under a top-level `sub-*` folder. 32 of them are in
-  `ds004584`, where the whole dataset sits inside a `LTAE_Rest_BIDS/` folder
-  [and the other 30 are in ...].
+- 106,632 EEG recordings were found in the file lists: 106,570 under a `sub-*`
+  folder (stored per subject) and 62 that are not. The largest dataset
+  (`ds004395`) has a listing of 62,640 files, 6,483 recordings and 364 subjects.
+- The 62 recordings are in two datasets whose whole file tree is nested inside
+  one extra folder: `ds004584` (32 recordings, inside `LTAE_Rest_BIDS/`) and
+  `ds008867` (30, inside `openneuro_upload/`). They cannot be stored per
+  subject, so they are counted and reported.
 - `ds008837` reports 158 files in OpenNeuro's summary, but its draft file
   listing was empty on two separate fetches.
-- A dataset's file count never equals OpenNeuro's summary count (0 of 473).
-  Excluding `derivatives`, `sourcedata`, `code` and dotfiles, 83% are within 5
-  files, so the summary mostly counts the raw dataset.
+- A dataset's file count never equals OpenNeuro's summary count (0 of 473
+  non-empty listings). Excluding `derivatives`, `sourcedata`, `code` and
+  dotfiles, 392 of 473 (83%) are within 5 files of the summary, which suggests
+  the summary mostly counts the raw dataset. About 80 datasets still differ by
+  more than 5, and the reason is unknown.
 
 **About the data source**
 
 - 42 of 468 file-list requests (9%) failed on the first pass with a
-  server-side error, all within the first third of the run. All 42 succeeded
-  on a rerun, so the sync now retries before it skips a dataset.
+  server-side error, all within the first 175 requests. All 42 succeeded on a
+  rerun, so the sync now retries twice before it skips a dataset.
+- The 7 datasets that fail in the dataset listing failed the same way in both
+  full fetches, so they look persistent, unlike the file-list failures.
 
 ## Architecture
 
@@ -135,7 +143,7 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 ## Known limitations
 
 - Datasets that OpenNeuro's API fails to return are skipped and reported, not
-  ingested (2 in the latest run), so the results exclude them
+  ingested (7 in the latest run), so the results exclude them
 - All datasets are versioned as `draft`, and file listings are fetched once and
   never refreshed, so later changes to a dataset are not detected
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
