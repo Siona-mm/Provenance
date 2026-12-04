@@ -1,4 +1,4 @@
-from src.provenance_pipeline.bids import find_recordings, find_wrapper_folders
+from src.provenance_pipeline.bids import find_recordings
 
 def f(name: str, directory: bool = False) -> dict:
     return {"filename": name, "size": 100, "annexed": True, "directory": directory}
@@ -102,55 +102,3 @@ def test_wrapper_folder_leaves_the_subject_empty():
     assert result[0].subject_label is None
 
 
-def test_dataset_with_subjects_at_the_root_has_no_wrapper():
-    files = [f("README"), f("sub-01/eeg/sub-01_task-rest_eeg.edf")]
-    assert find_wrapper_folders(files) == {}
-
-
-def test_subjects_inside_one_wrapper_folder_are_detected():
-    files = [
-        f("LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.set"),
-        f("LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.json"),
-        f("LTAE_Rest_BIDS/sub-002/eeg/sub-002_task-Rest_eeg.set"),
-        f("LTAE_Rest_BIDS/dataset_description.json"),
-    ]
-    # the count is files inside sub-* folders below the wrapper
-    assert find_wrapper_folders(files) == {"LTAE_Rest_BIDS": 3}
-
-
-def test_derivatives_below_a_wrapper_do_not_count():
-    files = [
-        f("openneuro_upload/sub-01/eeg/sub-01_task-soundscape_eeg.edf"),
-        f("openneuro_upload/derivatives/eeglab/sub-01/eeg/sub-01_task-soundscape_eeg.set"),
-    ]
-    assert find_wrapper_folders(files) == {"openneuro_upload": 1}
-
-
-def test_a_wrapper_can_be_more_than_one_folder_deep():
-    files = [f("a/b/sub-01/eeg/sub-01_task-rest_eeg.edf")]
-    assert find_wrapper_folders(files) == {"a/b": 1}
-
-
-def test_subjects_only_inside_derivatives_are_not_a_wrapper():
-    files = [f("README"), f("derivatives/pipeline/sub-01/eeg/sub-01_task-rest_eeg.set")]
-    assert find_wrapper_folders(files) == {}
-
-
-def test_a_subject_folder_at_the_root_wins_over_a_nested_one():
-    files = [
-        f("sub-01/eeg/sub-01_task-rest_eeg.edf"),
-        f("extra/sub-02/eeg/sub-02_task-rest_eeg.edf"),
-    ]
-    assert find_wrapper_folders(files) == {}
-
-
-def test_a_root_file_named_like_a_subject_is_not_a_folder():
-    assert find_wrapper_folders([f("sub-01_scans.tsv")]) == {}
-
-
-def test_directory_entries_are_ignored_by_the_wrapper_check():
-    assert find_wrapper_folders([f("wrap/sub-01/eeg/x_eeg.set", directory=True)]) == {}
-
-
-def test_empty_listing_has_no_wrapper():
-    assert find_wrapper_folders([]) == {}

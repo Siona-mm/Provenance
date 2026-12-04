@@ -1,4 +1,7 @@
-from src.provenance_pipeline.checks.listing import EmptyFileListing, NestedBidsRoot
+from src.provenance_pipeline.checks.listing import (
+    EmptyFileListing,
+    RecordingsOutsideSubjectFolders,
+)
 
 
 def _f(name: str) -> dict:
@@ -23,30 +26,57 @@ def test_listing_with_files_passes():
     assert EmptyFileListing().run([_f("README")], {}).status == "pass"
 
 
-def test_nested_root_fails_with_the_wrapper_in_the_evidence():
-    listing = [_f("openneuro_upload/sub-01/eeg/sub-01_task-soundscape_eeg.edf")]
+def test_recordings_in_subject_folders_pass():
+    listing = [_f("README"), _f("sub-01/eeg/sub-01_task-rest_eeg.edf")]
+    assert RecordingsOutsideSubjectFolders().run(listing, {}).status == "pass"
 
-    outcome = NestedBidsRoot().run(listing, {})
+
+def test_mixed_layout_fails_with_the_wrapper_in_the_evidence():
+  
+    listing = [
+        _f("sub-01/eeg/sub-01_task-rest_eeg.edf"),
+        _f("LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.set"),
+        _f("LTAE_Rest_BIDS/sub-002/eeg/sub-002_task-Rest_eeg.set"),
+    ]
+
+    outcome = RecordingsOutsideSubjectFolders().run(listing, {})
 
     assert outcome.status == "fail"
-    assert outcome.evidence["wrapper_folders"] == {"openneuro_upload": 1}
-    assert outcome.evidence["wrapper_count"] == 1
+    assert outcome.evidence["recordings"] == 2
+    assert outcome.evidence["top_level_folders"] == {"LTAE_Rest_BIDS": 2}
+    assert outcome.evidence["examples"] == [
+        "LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.set",
+        "LTAE_Rest_BIDS/sub-002/eeg/sub-002_task-Rest_eeg.set",
+    ]
 
 
-def test_normal_root_passes_the_nested_root_check():
-    listing = [_f("README"), _f("sub-01/eeg/sub-01_task-rest_eeg.edf")]
-    assert NestedBidsRoot().run(listing, {}).status == "pass"
+def test_recording_at_the_root_is_reported_as_root():
+    outcome = RecordingsOutsideSubjectFolders().run([_f("stray_eeg.edf")], {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence["top_level_folders"] == {"(root)": 1}
 
 
-def test_empty_listing_passes_the_nested_root_check():
-    
-    assert NestedBidsRoot().run([], {}).status == "pass"
+def test_recordings_under_derivatives_are_not_counted():
+    listing = [_f("derivatives/pipeline/sub-01/eeg/sub-01_task-rest_eeg.set")]
+    assert RecordingsOutsideSubjectFolders().run(listing, {}).status == "pass"
 
 
-def test_evidence_lists_at_most_ten_wrappers():
+def test_a_wrapper_with_no_recordings_passes():
+    listing = [_f("extras/sub-01/eeg/sub-01_task-rest_eeg.json"), _f("extras/notes.txt")]
+    assert RecordingsOutsideSubjectFolders().run(listing, {}).status == "pass"
+
+
+def test_empty_listing_passes_the_outside_folders_check():
+  
+    assert RecordingsOutsideSubjectFolders().run([], {}).status == "pass"
+
+
+def test_evidence_is_capped():
     listing = [_f(f"wrap{i:02d}/sub-01/eeg/sub-01_task-rest_eeg.edf") for i in range(15)]
 
-    outcome = NestedBidsRoot().run(listing, {})
+    outcome = RecordingsOutsideSubjectFolders().run(listing, {})
 
-    assert outcome.evidence["wrapper_count"] == 15
-    assert len(outcome.evidence["wrapper_folders"]) == 10
+    assert outcome.evidence["recordings"] == 15
+    assert len(outcome.evidence["top_level_folders"]) == 10
+    assert len(outcome.evidence["examples"]) == 3
