@@ -39,3 +39,22 @@ def find_recordings(files: list[dict]) -> list[Recording]:
             ))
 
     return recordings
+
+
+def find_wrapper_folders(files: list[dict]) -> dict[str, int]:
+
+    counts: dict[str, int] = {}
+    for entry in files:
+        if entry.get("directory"):
+            continue
+        folders = (entry.get("filename") or "").split("/")[:-1]
+        if any(folder in IGNORED_FOLDERS for folder in folders):
+            continue
+        for index, folder in enumerate(folders):
+            if folder.startswith("sub-"):
+                if index == 0:
+                    return {}
+                wrapper = "/".join(folders[:index])
+                counts[wrapper] = counts.get(wrapper, 0) + 1
+                break
+    return counts
