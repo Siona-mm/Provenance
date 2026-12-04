@@ -8,5 +8,6 @@ INSERT INTO checks (name, description, category, modality, default_severity) VAL
 ('empty_tasks', 'Dataset documents no tasks, so what the recordings contain is unclear', 'structural', NULL, 'medium'),
 ('empty_tasks', 'Dataset documents no tasks, so what the recordings contain is unclear', 'structural', NULL, 'medium'),
 ('candidate_duplicate_datasets', 'Dataset has a near-identical counterpart by name, size and tasks; candidate duplicate for manual review', 'cross_dataset', NULL, 'medium'),
-('empty_file_listing', 'Dataset has no files in its draft file listing, so nothing can be checked or analysed', 'structural', NULL, 'high')
+('empty_file_listing', 'Dataset has no files in its draft file listing, so nothing can be checked or analysed', 'structural', NULL, 'high'),
+('nested_bids_root', 'Subject folders are nested inside a wrapper folder instead of sitting at the dataset root', 'structural', NULL, 'high')
 ON CONFLICT (name) DO NOTHING;
