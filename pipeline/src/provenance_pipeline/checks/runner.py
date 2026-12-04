@@ -7,7 +7,7 @@ from src.provenance_pipeline.checks.base import (
     ListingCheck,
 )
 from src.provenance_pipeline.checks.cross_dataset import CandidateDuplicateDatasets
-from src.provenance_pipeline.checks.listing import EmptyFileListing
+from src.provenance_pipeline.checks.listing import EmptyFileListing, NestedBidsRoot
 from src.provenance_pipeline.checks.structural import PlaceholderMetadata, EmptyTasks
 from src.provenance_pipeline.storage.postgres_store import (
     get_check_definitions,
@@ -18,7 +18,7 @@ from src.provenance_pipeline.storage.postgres_store import (
 
 ALL_CHECKS: list[Check] = [PlaceholderMetadata(), EmptyTasks()]
 ALL_CROSS_DATASET_CHECKS: list[CrossDatasetCheck] = [CandidateDuplicateDatasets()]
-ALL_LISTING_CHECKS: list[ListingCheck] = [EmptyFileListing()]
+ALL_LISTING_CHECKS: list[ListingCheck] = [EmptyFileListing(), NestedBidsRoot()]
 
 
 def _resolve(check, definitions: dict) -> dict | None:
