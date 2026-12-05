@@ -5,7 +5,9 @@ from src.provenance_pipeline.storage.postgres_store import (
     upsert_file_listing,
     upsert_recordings,
     get_versions_missing_listing,
+    get_file_listing,
 )
+
 
 
 def _version(db_conn, cleanup_dataset, external_id):
@@ -99,3 +101,20 @@ def test_recordings_without_a_subject_are_skipped_and_counted(db_conn, cleanup_d
 
     assert (stored, skipped) == (1, 1)
     assert [r[1] for r in _recording_rows(db_conn, version_id)] == ["y_eeg.edf"]
+
+
+def test_get_file_listing_returns_the_stored_list_or_none(db_conn, cleanup_dataset):
+    with_listing = _version(db_conn, cleanup_dataset, "test-ds-getlisting-1")
+    without_listing = _version(db_conn, cleanup_dataset, "test-ds-getlisting-2")
+    listing = [{"filename": "README", "size": 1, "annexed": False}]
+    upsert_file_listing(db_conn, with_listing, listing)
+
+    assert get_file_listing(db_conn, with_listing) == listing
+    assert get_file_listing(db_conn, without_listing) is None
+
+
+def test_an_empty_listing_is_an_empty_list_not_none(db_conn, cleanup_dataset):
+    version_id = _version(db_conn, cleanup_dataset, "test-ds-getlisting-3")
+    upsert_file_listing(db_conn, version_id, [])
+
+    assert get_file_listing(db_conn, version_id) == []

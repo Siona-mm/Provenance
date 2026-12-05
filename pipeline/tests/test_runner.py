@@ -1,10 +1,17 @@
 from collections import Counter
-from src.provenance_pipeline.checks.base import Check, CrossDatasetCheck
+
+from src.provenance_pipeline.checks.base import (
+    Check,
+    CheckOutcome,
+    CrossDatasetCheck,
+    ListingCheck,
+)
 from src.provenance_pipeline.checks.cross_dataset import CandidateDuplicateDatasets
 from src.provenance_pipeline.checks.runner import run_checks, summarize
 from src.provenance_pipeline.storage.postgres_store import (
     upsert_dataset,
     upsert_dataset_version,
+    upsert_file_listing,
     create_pipeline_run,
 )
 
@@ -22,6 +29,22 @@ class ExplodingCrossCheck(CrossDatasetCheck):
     rule_version = 99
 
     def run_all(self, versions):
+        raise ValueError("boom")
+
+
+class AlwaysFailsListingCheck(ListingCheck):
+    name = "empty_file_listing"
+    rule_version = 99
+
+    def run(self, listing, metadata):
+        return CheckOutcome("fail", {"files": len(listing)})
+
+
+class ExplodingListingCheck(ListingCheck):
+    name = "empty_file_listing"
+    rule_version = 98
+
+    def run(self, listing, metadata):
         raise ValueError("boom")
 
 
@@ -55,7 +78,10 @@ def test_check_exception_is_recorded_as_error(db_conn, cleanup_dataset):
     }]
     run_id = create_pipeline_run(db_conn)
 
-    summary = run_checks(db_conn, run_id, versions, checks=[ExplodingCheck()], cross_checks=[])
+    summary = run_checks(
+        db_conn, run_id, versions,
+        checks=[ExplodingCheck()], cross_checks=[], listing_checks=[],
+    )
 
     assert summary[("placeholder_metadata", "error")] == 1
 
@@ -83,7 +109,8 @@ def test_cross_dataset_check_writes_a_row_per_version(db_conn, cleanup_dataset):
     run_id = create_pipeline_run(db_conn)
 
     summary = run_checks(
-        db_conn, run_id, versions, checks=[], cross_checks=[CandidateDuplicateDatasets()]
+        db_conn, run_id, versions,
+        checks=[], cross_checks=[CandidateDuplicateDatasets()], listing_checks=[],
     )
 
     assert summary[("candidate_duplicate_datasets", "warning")] == 2
@@ -109,11 +136,51 @@ def test_cross_dataset_check_exception_marks_every_version_as_error(db_conn, cle
     run_id = create_pipeline_run(db_conn)
 
     summary = run_checks(
-        db_conn, run_id, versions, checks=[], cross_checks=[ExplodingCrossCheck()]
+        db_conn, run_id, versions,
+        checks=[], cross_checks=[ExplodingCrossCheck()], listing_checks=[],
     )
 
     assert summary[("candidate_duplicate_datasets", "error")] == 2
 
+
+def test_listing_check_runs_only_on_versions_that_have_a_listing(db_conn, cleanup_dataset):
+    ids = ["test-ds-lc-a", "test-ds-lc-b"]
+    for external_id in ids:
+        cleanup_dataset(external_id)
+    with_listing = _make_version(db_conn, ids[0], "A", 1, [])
+    without_listing = _make_version(db_conn, ids[1], "B", 1, [])
+    upsert_file_listing(
+        db_conn, with_listing["id"], [{"filename": "README", "size": 1, "annexed": False}]
+    )
+    run_id = create_pipeline_run(db_conn)
+
+    summary = run_checks(
+        db_conn, run_id, [with_listing, without_listing],
+        checks=[], cross_checks=[], listing_checks=[AlwaysFailsListingCheck()],
+    )
+
+    assert summary[("empty_file_listing", "fail")] == 1
+    assert summary[("empty_file_listing", "not_evaluated")] == 1
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT dataset_version_id FROM check_results WHERE dataset_version_id = ANY(%s);",
+            ([with_listing["id"], without_listing["id"]],),
+        )
+        assert [row[0] for row in cur.fetchall()] == [with_listing["id"]]
+
+
+def test_listing_check_exception_is_recorded_as_error(db_conn, cleanup_dataset):
+    cleanup_dataset("test-ds-lc-boom")
+    version = _make_version(db_conn, "test-ds-lc-boom", "A", 1, [])
+    upsert_file_listing(db_conn, version["id"], [])
+    run_id = create_pipeline_run(db_conn)
+
+    summary = run_checks(
+        db_conn, run_id, [version],
+        checks=[], cross_checks=[], listing_checks=[ExplodingListingCheck()],
+    )
+
+    assert summary[("empty_file_listing", "error")] == 1
 
 
 def test_summarize_groups_counts_by_status_and_by_check():

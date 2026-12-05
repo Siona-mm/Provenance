@@ -41,9 +41,10 @@ def file_listings() -> dg.MaterializeResult:
     )
 
 
-
+# deps, not an input parameter: the data lives in Postgres and this asset
+# reads it from there. deps only sets run order and draws the arrows in the UI.
 @dg.asset(
-    deps=[eeg_datasets],
+    deps=[eeg_datasets, file_listings],
     group_name="provenance",
     description="Quality check results for every stored dataset version",
 )
@@ -57,6 +58,7 @@ def check_results() -> dg.MaterializeResult:
             "fail": by_status.get("fail", 0),
             "warning": by_status.get("warning", 0),
             "error": by_status.get("error", 0),
+            "not_evaluated": by_status.get("not_evaluated", 0),
             "by_check": result["by_check"],
             "pipeline_run_id": result["pipeline_run_id"],
         }
@@ -70,7 +72,7 @@ check_results_job = dg.define_asset_job(name="check_results_job", selection="che
 weekly_eeg_datasets_run = dg.ScheduleDefinition(
     name="weekly_refresh_eeg_datasets",
     job=eeg_datasets_job,
-    cron_schedule="0 6 * * 1",       
+    cron_schedule="0 6 * * 1",        # Mondays 06:00
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
@@ -78,7 +80,7 @@ weekly_eeg_datasets_run = dg.ScheduleDefinition(
 weekly_file_listings_run = dg.ScheduleDefinition(
     name="weekly_refresh_file_listings",
     job=file_listings_job,
-    cron_schedule="30 6 * * 1",       
+    cron_schedule="30 6 * * 1",       # Mondays 06:30, after ingestion
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
@@ -86,7 +88,7 @@ weekly_file_listings_run = dg.ScheduleDefinition(
 weekly_check_results_run = dg.ScheduleDefinition(
     name="weekly_refresh_check_results",
     job=check_results_job,
-    cron_schedule="0 7 * * 1",        
+    cron_schedule="0 7 * * 1",        # Mondays 07:00
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )

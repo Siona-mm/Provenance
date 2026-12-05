@@ -1,6 +1,5 @@
 from src.provenance_pipeline.bids import find_recordings
 
-
 def f(name: str, directory: bool = False) -> dict:
     return {"filename": name, "size": 100, "annexed": True, "directory": directory}
 
@@ -101,3 +100,5 @@ def test_wrapper_folder_leaves_the_subject_empty():
 
     assert len(result) == 1
     assert result[0].subject_label is None
+
+

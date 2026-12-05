@@ -253,3 +253,15 @@ def upsert_recordings(
         )
     conn.commit()
     return len(storable), skipped
+
+
+
+def get_file_listing(conn, dataset_version_id: int) -> list[dict] | None:
+    """The stored listing for one version, or None if it was never fetched."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT listing FROM dataset_file_listings WHERE dataset_version_id = %s;",
+            (dataset_version_id,),
+        )
+        row = cur.fetchone()
+    return row[0] if row else None

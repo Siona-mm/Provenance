@@ -15,11 +15,12 @@ analysis. Provenance finds them up front.
 ## Findings so far
 
 Sample: the 474 EEG datasets in OpenNeuro's listing on 2026-11-19 (about
-827,000 files and roughly 30 TB by OpenNeuro's own counts). File listings were
-fetched between 2026-11-22 and 2026-11-24. A fetch on 2026-11-27 returned 477
-datasets, so these numbers describe the earlier snapshot. 7 further datasets
-fail to load from the API and are excluded (the same 7 in the first full fetch
-and on 2026-11-27), so it is unknown whether they are EEG.
+827,000 files and roughly 30 TB by OpenNeuro's own counts). File listings for
+these were fetched between 2026-11-22 and 2026-11-24. A fetch on 2026-11-27
+returned 477 datasets. The figures below come from the 474-dataset snapshot,
+except the two file-tree checks, which ran on all 477 stored versions. 7
+further datasets fail to load from the API and are excluded (the same 7 in the
+first full fetch and on 2026-11-27), so it is unknown whether they are EEG.
 
 **Metadata checks**
 
@@ -27,32 +28,50 @@ and on 2026-11-27), so it is unknown whether they are EEG.
 - 9 datasets document no tasks at all
 - 7 pairs of datasets were flagged as candidate duplicates. Each pair has a
   matching normalized name, matching task metadata, and sizes within 0.47% of
-  each other.
+  each other. Their file lists were then compared:
 
-| Pair | Size gap | Manual review |
-|---|---|---|
-| ds002791 / ds003420 | 0.005% | Different versions of the same dataset |
-| ds002833 / ds003421 | 0.468% | Different versions of the same dataset |
-| ds005872 / ds007338 | 0.006% | Not reviewed |
-| ds007314 / ds007315 | 0.0% | Not reviewed |
-| ds007666 / ds007667 | 0.0% | Not reviewed |
-| ds007823 / ds008082 | 0.0% | Not reviewed |
-| ds007895 / ds007949 | 0.0% | Not reviewed |
+| Pair | Size gap | Files (A / B) | Same path | Same path and size | Manual review |
+|---|---|---|---|---|---|
+| ds002791 / ds003420 | 0.005% | 650 / 975 | 650 | 555 | Different versions of the same dataset |
+| ds002833 / ds003421 | 0.468% | 626 / 1031 | 626 | 561 | Different versions of the same dataset |
+| ds005872 / ds007338 | 0.006% | 17 / 20 | 17 | 4 | Not reviewed |
+| ds007314 / ds007315 | 0.0% | 78 / 79 | 78 | 76 | Not reviewed |
+| ds007666 / ds007667 | 0.0% | 666 / 666 | 666 | 666 | Not reviewed |
+| ds007823 / ds008082 | 0.0% | 1568 / 1569 | 1568 | 1165 | Not reviewed |
+| ds007895 / ds007949 | 0.0% | 458 / 448 | 448 | 379 | Not reviewed |
 
-Both pairs reviewed by hand were confirmed. Two of seven is too few to estimate
-how often the heuristic is right.
+"Same path" counts the files of dataset A whose path also exists in dataset B,
+and "Same path and size" counts those that also have the same size. All 666
+files of `ds007666` / `ds007667` match by path and size, and `ds007314` /
+`ds007315` match in 76 of 78. In the two pairs reviewed by hand, every path of
+A exists in B, B has more files, and 85% to 90% match in size. `ds005872` /
+`ds007338` matches in size for only 4 of 17 files despite near-equal total
+sizes, so it is the weakest candidate. Shared paths alone are weak evidence,
+because BIDS file names are standardized, and neither measure is proof, because
+the listings store no content hash. Both pairs reviewed by hand were
+confirmed. Two of seven is too few to estimate how often the heuristic is
+right.
 
 **File-tree findings**
 
-- 106,632 EEG recordings were found in the file lists: 106,570 under a `sub-*`
-  folder (stored per subject) and 62 that are not. The largest dataset
-  (`ds004395`) has a listing of 62,640 files, 6,483 recordings and 364 subjects.
-- The 62 recordings are in two datasets whose whole file tree is nested inside
-  one extra folder: `ds004584` (32 recordings, inside `LTAE_Rest_BIDS/`) and
-  `ds008867` (30, inside `openneuro_upload/`). They cannot be stored per
-  subject, so they are counted and reported.
-- `ds008837` reports 158 files in OpenNeuro's summary, but its draft file
-  listing was empty on two separate fetches.
+- 106,632 EEG recordings were found in the file lists of the 474-dataset
+  snapshot: 106,570 under a `sub-*` folder (stored per subject) and 62 that are
+  not. The largest dataset (`ds004395`) has a listing of 62,640 files, 6,483
+  recordings and 364 subjects.
+- `empty_file_listing` flags 1 of 477 versions. `ds008837` reports 158 files
+  in OpenNeuro's summary, but its draft file listing was empty on two separate
+  fetches.
+- `recordings_outside_subject_folders` flags 2 of 477 versions, with 62
+  recordings that no top-level `sub-*` folder leads to: `ds004584` (32,
+  inside `LTAE_Rest_BIDS/`) and `ds008867` (30, inside `openneuro_upload/`).
+  Both also have ordinary top-level `sub-*` folders (149 and 30), so the layout
+  is mixed. In `ds008867`, all 120 files in the wrapper's subject folders have a
+  top-level file with the same path and size, which looks like a duplicate
+  copy. In `ds004584`, all 224 have a top-level file with the same path, but
+  none of the 32 `.set` or 32 `.fdt` recording files match in size (the
+  wrapper's are 81 to 83% of the top-level size on average), while the sidecar
+  files are very close in size (127 of 160 identical). These 62 recordings are
+  not stored per subject, so they are counted and reported.
 - A dataset's file count never equals OpenNeuro's summary count (0 of 473
   non-empty listings). Excluding `derivatives`, `sourcedata`, `code` and
   dotfiles, 392 of 473 (83%) are within 5 files of the summary, which suggests
@@ -80,13 +99,17 @@ OpenNeuro GraphQL API
                                                     v
                                                 recordings
 
-Check runner (reads dataset_versions) --> check_results (status, severity, evidence, rule_version)
+Check runner --> check_results (status, severity, evidence, rule_version)
+   reads dataset_versions        (metadata and cross-dataset checks)
+   reads dataset_file_listings   (file-tree checks)
 ```
 
 - **Schema** is managed by Flyway migrations in `db/migrations`, owned by no
   single service.
 - **Checks** implement a small interface and are registered in the runner.
-  Each result records the rule version that produced it.
+  Each result records the rule version that produced it. File-tree checks read
+  one stored listing at a time, and a version with no listing is counted as
+  not evaluated instead of failed.
 - **Idempotent**: re-running ingestion, listings or checks never creates
   duplicate rows.
 - **File listings** are stored raw as JSONB. Recordings are derived from them
@@ -133,10 +156,11 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Ingestion from OpenNeuro (draft versions)
 - [x] Structural checks: `placeholder_metadata`, `empty_tasks`
 - [x] Cross-dataset duplicate-candidate check
-- [x] File listings and EEG recordings (474 datasets, 106,570 recordings)
+- [x] File listings and EEG recordings for every stored dataset version
+- [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`
 - [x] Dagster assets, jobs, and weekly schedules
-- [ ] File-tree checks (candidates: empty listing, missing root files,
-      incomplete BrainVision sets, BIDS root inside a wrapper folder)
+- [ ] More file-tree checks (candidates: incomplete BrainVision sets, missing
+      required root files)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
@@ -147,8 +171,13 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - All datasets are versioned as `draft`, and file listings are fetched once and
   never refreshed, so later changes to a dataset are not detected
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
-  first 50 datasets, and only 2 of the 7 flagged pairs have been reviewed
-- An empty file listing is stored as valid, so it needs a check to be flagged
+  first 50 datasets, and only 2 of the 7 flagged pairs have been reviewed by
+  hand. The file-list comparison supports the candidates but does not prove
+  them
+- An empty file listing is stored as valid and flagged by a check, and the sync
+  does not retry it
+- The 62 recordings outside a top-level subject folder are not stored in the
+  `recordings` table, so per-recording checks would not see them
 - The run entrypoints and Dagster definitions have no automated tests, and
   there is no CI, so the suite is run by hand before merging
 - Schedules only fire while Dagster is running, and the three schedules do not
