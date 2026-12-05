@@ -133,9 +133,17 @@ catalog later cannot rewrite what a historical result meant.
 
 ## Checks
 
-**Two interfaces.** Per-dataset checks receive one metadata dict. Cross-dataset
-checks receive every version and return one outcome per version. A pair finding
-is stored as two rows, one per side, each pointing at the other.
+**Three interfaces.** Per-dataset checks receive one metadata dict.
+Cross-dataset checks receive every version and return one outcome per version,
+and a pair finding is stored as two rows, one per side, each pointing at the
+other. Listing checks receive one version's stored file listing and its
+metadata. The runner loads listings one at a time and runs every listing check
+on each, because holding all of them would mean about 800,000 file entries in
+memory.
+
+**A version with no listing is "not evaluated", not failed.** No result row is
+written for it, and the run summary counts it as `not_evaluated`. A failed
+fetch therefore cannot show up as a failed check.
 
 **Catalog rows without code are skipped.** The `checks` table lists checks that
 are designed but not implemented. The runner matches code to the catalog by
@@ -145,6 +153,27 @@ name and skips rows with no implementation.
 check on one dataset shouldn't hide the other results. When a cross-dataset
 check crashes, every version gets an `error` row.
 
+**`empty_file_listing` fails when a version's listing has no files.** The
+evidence records the file count that OpenNeuro's summary reports. It flags 1 of
+477 versions, `ds008837`, whose summary reports 158 files and whose draft
+listing was empty on two separate fetches. The cause is unknown. An empty
+listing is stored as valid, and the sync does not retry it.
+
+**`recordings_outside_subject_folders` fails when EEG recordings have no
+top-level subject folder.** It reuses `find_recordings` and reports the
+recordings with no subject, with a count per top-level folder and up to three
+example paths. It flags 2 of 477 versions, with 62 recordings: `ds004584` (32,
+inside `LTAE_Rest_BIDS/`) and `ds008867` (30, inside `openneuro_upload/`). Both
+also have ordinary top-level subject folders (149 and 30), so the layout is
+mixed. Comparing the file lists, all 120 files in `ds008867`'s wrapper have a
+top-level file with the same path and size. In `ds004584`, all 224 wrapper files
+have a top-level file with the same path, but none of the 32 `.set` or 32 `.fdt`
+files match in size (the wrapper's are 81% to 83% of the top-level size on
+average) while 127 of 160 sidecar files do. The check reports where the
+recordings are, and it does not say what the extra folder means. These
+recordings are not stored in `recordings`, so per-recording checks do not see
+them.
+
 **Duplicate detection is a heuristic, reported as `warning`.** A pair is a
 candidate when normalized names match, sizes are within 1%, and task sets are
 equal. Name alone flagged unrelated datasets (`Rest`, `SimonConflict`), and
@@ -152,18 +181,31 @@ the size condition removed them. The 1% tolerance was chosen while looking at
 the first 50 datasets. On the full set it flagged 7 pairs. Two were compared
 by hand on the OpenNeuro pages and both were confirmed, and the other five
 have not been reviewed, so there is no precision estimate yet. Matching on name
-first cannot find copies that were renamed. The stored file listings would allow
-a stronger comparison (file names and sizes), which is a possible later step.
+first cannot find copies that were renamed.
+
+**The stored file listings give a stronger comparison than name and size.** A
+one-off SQL comparison of the 7 flagged pairs (not yet a check) counted, for
+each pair, the files of the first dataset whose path exists in the second and
+how many of those also have the same size. `ds007666` / `ds007667` match file
+for file (666 of 666), `ds007314` / `ds007315` nearly (76 of 78), the two
+hand-reviewed pairs share every path but match in size for 555 of 650 and 561
+of 626 files (the second dataset has more files in each), and `ds005872` /
+`ds007338` matches in size for only 4 of 17 files despite total sizes within
+0.006%. Shared paths alone are weak evidence, because BIDS file names are
+standardized and unrelated datasets can share many of them, so same size is the
+stronger signal. None of this is proof, because the listings store no content
+hash. Storing each file's `id` from the API might allow an exact comparison if
+it identifies content, which has not been verified.
 
 ## Orchestration
 
 **Dagster, with assets that declare dependencies instead of passing data.**
 The pipeline's data lives in Postgres, not in memory. `check_results`
-therefore declares `deps=[eeg_datasets]`, which controls run order and shows
-the dependency in the graph, and reads what it needs from the database itself.
-Rejected: passing records between assets through Dagster's IO managers, which
-would duplicate what Postgres already stores and put a layer between the
-check runner and its source of truth.
+therefore declares `deps=[eeg_datasets, file_listings]`, which controls run
+order and shows the dependencies in the graph, and reads what it needs from the
+database itself. Rejected: passing records between assets through Dagster's IO
+managers, which would duplicate what Postgres already stores and put a layer
+between the check runner and its source of truth.
 
 **Dagster's own state is kept out of the Provenance database.** Run history,
 logs, and schedules are orchestration state. `datasets`, `check_results`, and
@@ -195,18 +237,22 @@ because every stage is idempotent. The weekly listing run fetches only
 versions that have no listing yet, so existing listings are not refreshed.
 Rejected: a single job containing every asset, which enforces order but forces a
 re-crawl on every re-check. Possible later improvement: a sensor that triggers
-each stage when the previous one succeeds. `check_results` does not depend on
-`file_listings` yet, because no check reads the listings.
+each stage when the previous one succeeds.
 
 ## Testing
 
-**Pure logic is tested without a database.** Checks take plain dicts, the
-OpenNeuro clients are tested against mocked HTTP responses (including a
-two-page pagination test), path parsing is a pure function, and result
-reshaping is a pure function. The listing sync takes its fetch function and its
-sleep function as parameters, so retry tests run in milliseconds. Only tests
-that request `db_conn` or `cleanup_dataset` need Postgres, and `db_conn` also
-removes the `pipeline_runs` and results they create.
+**Pure logic is tested without a database.** Checks take plain dicts or plain
+lists, the OpenNeuro clients are tested against mocked HTTP responses
+(including a two-page pagination test), path parsing is a pure function, and
+result reshaping is a pure function. The listing sync takes its fetch function
+and its sleep function as parameters, so retry tests run in milliseconds. Only
+tests that request `db_conn` or `cleanup_dataset` need Postgres, and `db_conn`
+also removes the `pipeline_runs` and results they create. The runner tests
+cover a version with a listing, a version without one, and a listing check that
+raises.
+
+**A new check is run against real known-bad data before it is trusted.** Unit
+tests only prove that a check does what its author assumed.
 
 ## Known limitations
 
@@ -218,9 +264,13 @@ removes the `pipeline_runs` and results they create.
   backfill path would be needed before production.
 - File listings are fetched once and never refreshed, so a changed draft is not
   detected.
-- An empty listing is stored as valid. `ds008837` reports 158 files in its
-  summary, and its draft listing was empty on two separate fetches. A check
-  should flag it, and the sync does not retry it.
+- An empty listing is stored as valid and flagged by `empty_file_listing`. The
+  sync does not retry it, so a listing that was empty because of a bad
+  response would stay empty.
+- Recordings outside a top-level subject folder are not stored in `recordings`
+  (its subject column is NOT NULL), so per-recording checks do not see them.
+- The file-list comparison of duplicate candidates is a one-off query, not a
+  check, and uses names and sizes, not content hashes.
 - Tests that use the database share the dev database. The cleanup fixture
   removes the runs they create, but running pytest during a real pipeline run
   could delete that run's row. A separate test database is the proper fix.
@@ -254,6 +304,15 @@ removes the `pipeline_runs` and results they create.
 - **A fix lost in a merge.** The skip-and-report change was reverted when a
   conflict was resolved in favor of the other side, and the merge went through
   with five failing tests. The suite caught it when run by hand afterward.
+- **A check and a README claim built on one example each.** The first version
+  of the wrapper-folder check, `nested_bids_root`, flagged datasets whose
+  `sub-*` folders were all inside an extra folder. It was designed from one
+  example path per dataset and passed all 477 datasets, including the two it
+  was written for, because both also have ordinary top-level subject folders.
+  Its unit tests passed because they encoded the same assumption as the code.
+  The README had described the same two datasets as "wholly nested" for the
+  same reason. Querying the whole listing showed the mixed layout, the check was
+  replaced by `recordings_outside_subject_folders`, and the README was corrected.
 - **Derivatives hidden by a wrapper folder.** The recording parser only
   checked the first path segment against the ignored folders, so
   `openneuro_upload/derivatives/...` was not ignored. Fixed with a test, and
