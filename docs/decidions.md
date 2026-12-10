@@ -183,19 +183,28 @@ by hand on the OpenNeuro pages and both were confirmed, and the other five
 have not been reviewed, so there is no precision estimate yet. Matching on name
 first cannot find copies that were renamed.
 
-**The stored file listings give a stronger comparison than name and size.** A
-one-off SQL comparison of the 7 flagged pairs (not yet a check) counted, for
-each pair, the files of the first dataset whose path exists in the second and
-how many of those also have the same size. `ds007666` / `ds007667` match file
-for file (666 of 666), `ds007314` / `ds007315` nearly (76 of 78), the two
-hand-reviewed pairs share every path but match in size for 555 of 650 and 561
-of 626 files (the second dataset has more files in each), and `ds005872` /
-`ds007338` matches in size for only 4 of 17 files despite total sizes within
-0.006%. Shared paths alone are weak evidence, because BIDS file names are
-standardized and unrelated datasets can share many of them, so same size is the
-stronger signal. None of this is proof, because the listings store no content
-hash. Storing each file's `id` from the API might allow an exact comparison if
-it identifies content, which has not been verified.
+**`duplicate_file_overlap` compares the file lists of flagged pairs.** For each
+pair that `candidate_duplicate_datasets` flags, it loads both stored listings
+and records how many files each lists, how many paths they share, and how many
+of those also have the same size. The counts go on both sides of the pair with
+status `warning` and no threshold, because a cut-off chosen on 7 pairs would be
+tuned to those pairs, the same problem as the 1% size tolerance. Only flagged
+versions load a listing (14 of 477), so memory stays small, and a pair with a
+missing listing is reported with `compared: false`. `ds007666` / `ds007667`
+match file for file (666 of 666) and `ds007314` / `ds007315` nearly (76 of 78).
+The two hand-reviewed pairs share every path but match in size for 555 of 650
+and 561 of 626 files, and `ds005872` / `ds007338` matches in size for only 4
+of 17 despite total sizes within 0.006%. Shared paths alone are weak evidence,
+because BIDS file names are standardized, so same size is the stronger signal,
+and neither is proof, because the listings store no content hash. A renamed
+copy is still not found, since only flagged pairs are compared. The query that
+rebuilds the README table is `db/queries/duplicate_pairs.sql`.
+
+**Cross-dataset checks are built per connection.** `DuplicateFileOverlap` reads
+stored listings, so it takes a loader function, and the runner builds its
+default list with `default_cross_checks(conn)`. Tests pass fake loaders.
+Rejected: a module-level list of check instances, which cannot hold a
+connection.
 
 ## Orchestration
 
@@ -254,6 +263,10 @@ raises.
 **A new check is run against real known-bad data before it is trusted.** Unit
 tests only prove that a check does what its author assumed.
 
+A test checks that every registered check has a row in `db/seed/checks_seed.sql`.
+It cannot detect a check class that was never registered, because the seed
+deliberately lists checks that are designed but not yet implemented.
+
 ## Known limitations
 
 - Every dataset is versioned as `draft`. A later change to a draft is not
@@ -269,8 +282,8 @@ tests only prove that a check does what its author assumed.
   response would stay empty.
 - Recordings outside a top-level subject folder are not stored in `recordings`
   (its subject column is NOT NULL), so per-recording checks do not see them.
-- The file-list comparison of duplicate candidates is a one-off query, not a
-  check, and uses names and sizes, not content hashes.
+- The file-list comparison uses names and sizes, not content hashes, and only
+  covers pairs the name-and-size heuristic already flagged.
 - Tests that use the database share the dev database. The cleanup fixture
   removes the runs they create, but running pytest during a real pipeline run
   could delete that run's row. A separate test database is the proper fix.
@@ -333,3 +346,7 @@ tests only prove that a check does what its author assumed.
 - **Port and SSL conflicts.** The default Postgres port was already taken by
   other local services, and the JDBC driver needed `sslmode=disable` against a
   plain Docker Postgres.
+- **A check with green tests that never ran.** `duplicate_file_overlap` had a
+  class and passing tests, but the runner's registry and the catalog row had
+  not been updated, so `run_checks.py` finished without errors and simply had
+  no line for it. The missing summary line was the only symptom.
