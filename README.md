@@ -14,13 +14,13 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: the 474 EEG datasets in OpenNeuro's listing on 2026-11-19 (about
-827,000 files and roughly 30 TB by OpenNeuro's own counts). File listings for
-these were fetched between 2026-11-22 and 2026-11-24. A fetch on 2026-11-27
-returned 477 datasets. The figures below come from the 474-dataset snapshot,
-except the two file-tree checks, which ran on all 477 stored versions. 7
-further datasets fail to load from the API and are excluded (the same 7 in the
-first full fetch and on 2026-11-27), so it is unknown whether they are EEG.
+Sample: the 477 EEG datasets stored as of the latest run. OpenNeuro's listing
+held 474 on 2026-11-19 (about 827,000 files and roughly 30 TB for those 474, by
+OpenNeuro's own counts) and 477 on 2026-11-27. All checks ran on all 477
+versions, and the three datasets added after the first 474 produced no new
+findings: the counts are identical. 7 further datasets fail to load from the 
+API and are excluded (the same 7 in the first full fetch and on 2026-11-27),
+so it is unknown whether they are EEG.
 
 **Metadata checks**
 
@@ -40,6 +40,8 @@ first full fetch and on 2026-11-27), so it is unknown whether they are EEG.
 | ds007823 / ds008082 | 0.0% | 1568 / 1569 | 1568 | 1165 | Not reviewed |
 | ds007895 / ds007949 | 0.0% | 458 / 448 | 448 | 379 | Not reviewed |
 
+This table is produced by the `duplicate_file_overlap` check and can be
+regenerated with `db/queries/duplicate_pairs.sql`.
 "Same path" counts the files of dataset A whose path also exists in dataset B,
 and "Same path and size" counts those that also have the same size. All 666
 files of `ds007666` / `ds007667` match by path and size, and `ds007314` /
@@ -54,10 +56,10 @@ right.
 
 **File-tree findings**
 
-- 106,632 EEG recordings were found in the file lists of the 474-dataset
-  snapshot: 106,570 under a `sub-*` folder (stored per subject) and 62 that are
-  not. The largest dataset (`ds004395`) has a listing of 62,640 files, 6,483
-  recordings and 364 subjects.
+- 107,593 EEG recordings are stored across 476 dataset versions, found from
+  their file lists, plus 62 more that no top-level `sub-*` folder leads to
+  (107,655 in total). The largest dataset (`ds004395`) has a listing of 62,640
+  files, 6,483 recordings and 364 subjects.
 - `empty_file_listing` flags 1 of 477 versions. `ds008837` reports 158 files
   in OpenNeuro's summary, but its draft file listing was empty on two separate
   fetches.
@@ -172,8 +174,9 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
   never refreshed, so later changes to a dataset are not detected
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
   first 50 datasets, and only 2 of the 7 flagged pairs have been reviewed by
-  hand. The file-list comparison supports the candidates but does not prove
-  them
+  hand. The file-list comparison (`duplicate_file_overlap`) supports the
+  candidates but does not prove them, and it only looks at pairs the
+  name-and-size heuristic already flagged, so a renamed copy is not found
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
 - The 62 recordings outside a top-level subject folder are not stored in the
