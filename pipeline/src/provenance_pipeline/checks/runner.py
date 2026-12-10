@@ -6,7 +6,10 @@ from src.provenance_pipeline.checks.base import (
     CrossDatasetCheck,
     ListingCheck,
 )
-from src.provenance_pipeline.checks.cross_dataset import CandidateDuplicateDatasets
+from src.provenance_pipeline.checks.cross_dataset import (
+    CandidateDuplicateDatasets,
+    DuplicateFileOverlap,
+)
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
     RecordingsOutsideSubjectFolders,
@@ -18,10 +21,17 @@ from src.provenance_pipeline.storage.postgres_store import (
     upsert_check_result,
 )
 
-
+# To add a check: write the class, add an instance here, seed a row in `checks`.
 ALL_CHECKS: list[Check] = [PlaceholderMetadata(), EmptyTasks()]
-ALL_CROSS_DATASET_CHECKS: list[CrossDatasetCheck] = [CandidateDuplicateDatasets()]
 ALL_LISTING_CHECKS: list[ListingCheck] = [EmptyFileListing(), RecordingsOutsideSubjectFolders()]
+
+
+def default_cross_checks(conn) -> list[CrossDatasetCheck]:
+    # DuplicateFileOverlap reads stored listings, so it needs the connection
+    return [
+        CandidateDuplicateDatasets(),
+        DuplicateFileOverlap(lambda version_id: get_file_listing(conn, version_id)),
+    ]
 
 
 def _resolve(check, definitions: dict) -> dict | None:
@@ -47,7 +57,7 @@ def run_checks(
     listing_checks: list[ListingCheck] | None = None,
 ) -> Counter:
     checks = ALL_CHECKS if checks is None else checks
-    cross_checks = ALL_CROSS_DATASET_CHECKS if cross_checks is None else cross_checks
+    cross_checks = default_cross_checks(conn) if cross_checks is None else cross_checks
     listing_checks = ALL_LISTING_CHECKS if listing_checks is None else listing_checks
     definitions = get_check_definitions(conn)
     summary: Counter = Counter()
@@ -65,7 +75,7 @@ def run_checks(
         )
         summary[(check.name, status)] += 1
 
-   
+    # Per-dataset checks: one call per (check, version)
     for check in checks:
         definition = _resolve(check, definitions)
         if definition is None:
@@ -78,7 +88,7 @@ def run_checks(
                 status, evidence = "error", {"exception": repr(exc)}
             record(check, definition, version["id"], status, evidence)
 
-    
+    # Cross-dataset checks: one call per check, over all versions
     for check in cross_checks:
         definition = _resolve(check, definitions)
         if definition is None:
@@ -86,7 +96,7 @@ def run_checks(
         try:
             outcomes = check.run_all(versions)
         except Exception as exc:
-           
+            # a crash affects every version, so every version gets an error row
             outcomes = {
                 v["id"]: CheckOutcome("error", {"exception": repr(exc)}) for v in versions
             }
@@ -96,7 +106,7 @@ def run_checks(
             )
             record(check, definition, version["id"], outcome.status, outcome.evidence)
 
-    
+    # Listing checks: each version's listing is loaded once, then every check runs on it
     runnable = []
     for check in listing_checks:
         definition = _resolve(check, definitions)
@@ -107,7 +117,7 @@ def run_checks(
         for version in versions:
             listing = get_file_listing(conn, version["id"])
             if listing is None:
-                
+                # never fetched, so not evaluated: no result row is written
                 for check, _ in runnable:
                     summary[(check.name, "not_evaluated")] += 1
                 continue
