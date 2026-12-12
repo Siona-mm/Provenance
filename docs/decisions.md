@@ -178,10 +178,11 @@ them.
 candidate when normalized names match, sizes are within 1%, and task sets are
 equal. Name alone flagged unrelated datasets (`Rest`, `SimonConflict`), and
 the size condition removed them. The 1% tolerance was chosen while looking at
-the first 50 datasets. On the full set it flagged 7 pairs. Two were compared
-by hand on the OpenNeuro pages and both were confirmed, and the other five
-have not been reviewed, so there is no precision estimate yet. Matching on name
-first cannot find copies that were renamed.
+the first 50 datasets. On the full set it flagged 7 pairs.All 7 were compared 
+by hand on the OpenNeuro pages, and each is the same
+dataset (identical, or a different version of it), so precision on the flagged
+pairs is 7 of 7. That measures only the pairs the heuristic flags: copies with
+different names are not found, so recall is unknown.
 
 **`duplicate_file_overlap` compares the file lists of flagged pairs.** For each
 pair that `candidate_duplicate_datasets` flags, it loads both stored listings
@@ -192,13 +193,10 @@ tuned to those pairs, the same problem as the 1% size tolerance. Only flagged
 versions load a listing (14 of 477), so memory stays small, and a pair with a
 missing listing is reported with `compared: false`. `ds007666` / `ds007667`
 match file for file (666 of 666) and `ds007314` / `ds007315` nearly (76 of 78).
-The two hand-reviewed pairs share every path but match in size for 555 of 650
-and 561 of 626 files, and `ds005872` / `ds007338` matches in size for only 4
-of 17 despite total sizes within 0.006%. Shared paths alone are weak evidence,
-because BIDS file names are standardized, so same size is the stronger signal,
-and neither is proof, because the listings store no content hash. A renamed
-copy is still not found, since only flagged pairs are compared. The query that
-rebuilds the README table is `db/queries/duplicate_pairs.sql`.
+All seven pairs were confirmed by hand, including the one with the lowest
+overlap (`ds005872` / `ds007338`, 4 of 17 files matching in size), so overlap
+measures how close two copies are, not whether they are duplicates, which is why
+the check reports counts and not a verdict.
 
 **Cross-dataset checks are built per connection.** `DuplicateFileOverlap` reads
 stored listings, so it takes a loader function, and the runner builds its

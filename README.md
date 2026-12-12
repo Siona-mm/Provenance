@@ -18,9 +18,9 @@ Sample: the 477 EEG datasets stored as of the latest run. OpenNeuro's listing
 held 474 on 2026-11-19 (about 827,000 files and roughly 30 TB for those 474, by
 OpenNeuro's own counts) and 477 on 2026-11-27. All checks ran on all 477
 versions, and the three datasets added after the first 474 produced no new
-findings: the counts are identical. 7 further datasets fail to load from the 
-API and are excluded (the same 7 in the first full fetch and on 2026-11-27),
-so it is unknown whether they are EEG.
+findings: the counts are identical. 7 further datasets fail to load from the API
+and are excluded (the same 7 in the first full fetch and on 2026-11-27), so it
+is unknown whether they are EEG.
 
 **Metadata checks**
 
@@ -34,25 +34,27 @@ so it is unknown whether they are EEG.
 |---|---|---|---|---|---|
 | ds002791 / ds003420 | 0.005% | 650 / 975 | 650 | 555 | Different versions of the same dataset |
 | ds002833 / ds003421 | 0.468% | 626 / 1031 | 626 | 561 | Different versions of the same dataset |
-| ds005872 / ds007338 | 0.006% | 17 / 20 | 17 | 4 | Not reviewed |
-| ds007314 / ds007315 | 0.0% | 78 / 79 | 78 | 76 | Not reviewed |
-| ds007666 / ds007667 | 0.0% | 666 / 666 | 666 | 666 | Not reviewed |
-| ds007823 / ds008082 | 0.0% | 1568 / 1569 | 1568 | 1165 | Not reviewed |
-| ds007895 / ds007949 | 0.0% | 458 / 448 | 448 | 379 | Not reviewed |
+| ds005872 / ds007338 | 0.006% | 17 / 20 | 17 | 4 | Same dataset (identical or a different version) |
+| ds007314 / ds007315 | 0.0% | 78 / 79 | 78 | 76 | Same dataset (identical or a different version) |
+| ds007666 / ds007667 | 0.0% | 666 / 666 | 666 | 666 | Same dataset (identical or a different version) |
+| ds007823 / ds008082 | 0.0% | 1568 / 1569 | 1568 | 1165 | Same dataset (identical or a different version) |
+| ds007895 / ds007949 | 0.0% | 458 / 448 | 448 | 379 | Same dataset (identical or a different version) |
 
 This table is produced by the `duplicate_file_overlap` check and can be
-regenerated with `db/queries/duplicate_pairs.sql`.
-"Same path" counts the files of dataset A whose path also exists in dataset B,
-and "Same path and size" counts those that also have the same size. All 666
-files of `ds007666` / `ds007667` match by path and size, and `ds007314` /
-`ds007315` match in 76 of 78. In the two pairs reviewed by hand, every path of
-A exists in B, B has more files, and 85% to 90% match in size. `ds005872` /
-`ds007338` matches in size for only 4 of 17 files despite near-equal total
-sizes, so it is the weakest candidate. Shared paths alone are weak evidence,
-because BIDS file names are standardized, and neither measure is proof, because
-the listings store no content hash. Both pairs reviewed by hand were
-confirmed. Two of seven is too few to estimate how often the heuristic is
-right.
+regenerated with `db/queries/duplicate_pairs.sql`. "Same path" counts the files
+of dataset A whose path also exists in B, and "Same path and size" counts those
+that also have the same size.
+
+All seven flagged pairs were checked by hand on the OpenNeuro pages,
+and each is the same dataset, either an identical upload
+or a different version of it. That is 7 of 7 for the pairs the heuristic
+flagged. It says nothing about copies it does not flag, such as renamed ones,
+and seven pairs from one reviewer is a small sample. Low file overlap did not
+mean a false positive: `ds005872` / `ds007338` matches in size for only 4 of 17
+files and was still confirmed, so the overlap numbers describe how close two
+copies are, not whether they are duplicates. Shared paths alone are weak
+evidence, because BIDS file names are standardized, and neither measure is
+proof, because the listings store no content hash.
 
 **File-tree findings**
 
@@ -173,9 +175,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - All datasets are versioned as `draft`, and file listings are fetched once and
   never refreshed, so later changes to a dataset are not detected
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
-  first 50 datasets, and only 2 of the 7 flagged pairs have been reviewed by
-  hand. The file-list comparison (`duplicate_file_overlap`) supports the
-  candidates but does not prove them, and it only looks at pairs the
+  first 50 datasets. All 7 flagged pairs were confirmed by hand, but that
+  measures only the pairs it flags, and the check only looks at pairs the
   name-and-size heuristic already flagged, so a renamed copy is not found
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
