@@ -20,14 +20,14 @@ class SyncResult:
     skipped: list[dict] = field(default_factory=list)
 
 
-def _fetch_with_retries(fetch, client, external_id, sleep, retry_delays):
+def _fetch_with_retries(fetch, client, external_id, version_label, sleep, retry_delays):
     """
     Call fetch, retrying ListingError with a delay between attempts.
     The last ListingError is re-raised. ValueError (a malformed id) is never retried.
     """
     for attempt in range(len(retry_delays) + 1):
         try:
-            return fetch(client, external_id)
+            return fetch(client, external_id, version_label)
         except ListingError:
             if attempt == len(retry_delays):
                 raise
@@ -48,7 +48,9 @@ def sync_file_listings(
     for index, version in enumerate(versions, start=1):
         external_id = version["external_id"]
         try:
-            listing = _fetch_with_retries(fetch, client, external_id, sleep, retry_delays)
+            listing = _fetch_with_retries(
+                fetch, client, external_id, version.get("version_label"), sleep, retry_delays
+            )
         except (ListingError, ValueError) as exc:
             # a bad dataset (or a malformed id) is reported, not fatal
             result.skipped.append({"external_id": external_id, "error": str(exc)})

@@ -1,6 +1,7 @@
 import httpx
 import pytest
 import respx
+import json
 
 from src.provenance_pipeline.ingest.file_listing import ListingError, fetch_file_listing
 from src.provenance_pipeline.ingest.openneuro import OPENNEURO_GRAPHQL_URL
@@ -103,3 +104,48 @@ def test_timeout_raises_listing_error():
 def test_invalid_dataset_id_is_rejected_before_any_request():
     with pytest.raises(ValueError):
         _fetch('ds1"; drop')
+
+
+def _snapshot_ok(files):
+    return httpx.Response(200, json={"data": {"snapshot": {"files": files}}})
+
+
+@respx.mock
+def test_snapshot_listing_uses_the_tag():
+    route = respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=_snapshot_ok([
+        {"filename": "README", "size": 1, "directory": False, "annexed": False},
+        {"filename": "sub-01", "size": 0, "directory": True, "annexed": False},
+    ]))
+
+    with httpx.Client() as client:
+        result = fetch_file_listing(client, "ds000001", "2.0.0")
+
+    assert result == [{"filename": "README", "size": 1, "annexed": False}]
+    assert 'tag: "2.0.0"' in json.loads(route.calls[0].request.content)["query"]
+
+
+@respx.mock
+def test_draft_label_still_uses_the_draft_query():
+    route = respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=_ok([]))
+
+    with httpx.Client() as client:
+        fetch_file_listing(client, "ds000001", "draft")
+
+    assert "draft" in json.loads(route.calls[0].request.content)["query"]
+
+
+@respx.mock
+def test_missing_snapshot_raises_listing_error():
+    respx.post(OPENNEURO_GRAPHQL_URL).mock(
+        return_value=httpx.Response(200, json={"data": {"snapshot": None}})
+    )
+    with httpx.Client() as client:
+        with pytest.raises(ListingError):
+            fetch_file_listing(client, "ds000001", "2.0.0")
+
+
+@respx.mock
+def test_invalid_tag_is_rejected_before_any_request():
+    with httpx.Client() as client:
+        with pytest.raises(ValueError):
+            fetch_file_listing(client, "ds000001", '1"; drop')

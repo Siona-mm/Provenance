@@ -26,7 +26,7 @@ def test_failed_dataset_is_skipped_and_the_loop_continues(db_conn, cleanup_datas
     good = _version(db_conn, cleanup_dataset, "test-ds-sync-good")
     bad = _version(db_conn, cleanup_dataset, "test-ds-sync-bad")
 
-    def fake_fetch(client, dataset_id):
+    def fake_fetch(client, dataset_id, version_label=None):
         if dataset_id == "test-ds-sync-bad":
             raise ListingError("boom")
         return LISTING
@@ -49,7 +49,7 @@ def test_failed_dataset_is_skipped_and_the_loop_continues(db_conn, cleanup_datas
 def test_malformed_dataset_id_is_skipped_not_fatal(db_conn, cleanup_dataset):
     version = _version(db_conn, cleanup_dataset, "test-ds-sync-badid")
 
-    def fake_fetch(client, dataset_id):
+    def fake_fetch(client, dataset_id, version_label=None):
         raise ValueError("Invalid dataset ID")
 
     result = sync_file_listings(db_conn, None, [version], fetch=fake_fetch)
@@ -61,7 +61,7 @@ def test_malformed_dataset_id_is_skipped_not_fatal(db_conn, cleanup_dataset):
 def test_unexpected_errors_are_not_swallowed(db_conn, cleanup_dataset):
     version = _version(db_conn, cleanup_dataset, "test-ds-sync-crash")
 
-    def fake_fetch(client, dataset_id):
+    def fake_fetch(client, dataset_id, version_label=None):
         raise RuntimeError("a bug, not a bad dataset")
 
     with pytest.raises(RuntimeError):
@@ -77,7 +77,7 @@ def test_progress_callback_runs_once_per_version(db_conn, cleanup_dataset):
 
     sync_file_listings(
         db_conn, None, versions,
-        fetch=lambda client, dataset_id: [],
+        fetch=lambda client, dataset_id, version_label=None: [],
         on_progress=lambda done, total, external_id: calls.append((done, total)),
     )
 
@@ -88,7 +88,7 @@ def test_transient_failure_is_retried_then_succeeds(db_conn, cleanup_dataset):
     version = _version(db_conn, cleanup_dataset, "test-ds-sync-retry")
     attempts, delays = [], []
 
-    def flaky_fetch(client, dataset_id):
+    def flaky_fetch(client, dataset_id, version_label=None):
         attempts.append(dataset_id)
         if len(attempts) < 3:
             raise ListingError("fetch failed")
@@ -108,7 +108,7 @@ def test_dataset_is_skipped_after_all_attempts_fail(db_conn, cleanup_dataset):
     version = _version(db_conn, cleanup_dataset, "test-ds-sync-giveup")
     attempts = []
 
-    def always_fails(client, dataset_id):
+    def always_fails(client, dataset_id, version_label=None):
         attempts.append(dataset_id)
         raise ListingError("fetch failed")
 
@@ -125,7 +125,7 @@ def test_malformed_id_is_not_retried(db_conn, cleanup_dataset):
     version = _version(db_conn, cleanup_dataset, "test-ds-sync-noretry")
     attempts = []
 
-    def bad_id(client, dataset_id):
+    def bad_id(client, dataset_id, version_label=None):
         attempts.append(dataset_id)
         raise ValueError("Invalid dataset ID")
 
@@ -135,3 +135,16 @@ def test_malformed_id_is_not_retried(db_conn, cleanup_dataset):
 
     assert len(attempts) == 1
     assert len(result.skipped) == 1
+
+def test_the_version_label_is_passed_to_the_fetch_function(db_conn, cleanup_dataset):
+    version = _version(db_conn, cleanup_dataset, "test-ds-sync-label")
+    version["version_label"] = "2.0.0"
+    seen = []
+
+    def fake_fetch(client, dataset_id, version_label=None):
+        seen.append(version_label)
+        return []
+
+    sync_file_listings(db_conn, None, [version], fetch=fake_fetch, sleep=lambda seconds: None)
+
+    assert seen == ["2.0.0"]
