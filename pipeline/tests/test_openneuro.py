@@ -4,7 +4,7 @@ import pytest
 import respx
 import httpx
 
-from src.provenance_pipeline.ingest.openneuro import fetch_eeg_datasets, OPENNEURO_GRAPHQL_URL
+from src.provenance_pipeline.ingest.openneuro import fetch_eeg_datasets, latest_snapshot, OPENNEURO_GRAPHQL_URL
 
 
 FAKE_RESPONSE_PAGE = {
@@ -197,3 +197,30 @@ def test_null_node_without_error_is_reported_not_a_crash():
 
     assert [r.external_id for r in result.records] == ["ds000001"]
     assert len(result.skipped) == 1
+
+def test_latest_snapshot_is_the_one_created_last():
+    snapshots = [
+        {"tag": "2.0.0", "created": "2023-06-01T03:35:20.000Z"},
+        {"tag": "1.0.0", "created": "2023-01-12T14:43:59.000Z"},
+    ]
+    assert latest_snapshot(snapshots)["tag"] == "2.0.0"
+
+
+def test_latest_snapshot_of_nothing_is_none():
+    assert latest_snapshot(None) is None
+    assert latest_snapshot([]) is None
+
+
+@respx.mock
+def test_fetch_records_the_latest_snapshot_tag():
+    edge = _edge("ds000001")
+    edge["node"]["snapshots"] = [
+        {"tag": "1.0.0", "created": "2023-01-12T14:43:59.000Z"},
+        {"tag": "1.1.0", "created": "2023-01-15T15:47:42.000Z"},
+    ]
+    respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_page([edge])))
+
+    record = fetch_eeg_datasets().records[0]
+
+    assert record.snapshot_tag == "1.1.0"
+    assert record.snapshot_created == "2023-01-15T15:47:42.000Z"

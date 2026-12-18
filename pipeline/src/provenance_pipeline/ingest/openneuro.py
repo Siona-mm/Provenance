@@ -13,6 +13,10 @@ DATASETAS_QUERY = """
                 node{
                     id
                     name
+                    snapshots{
+                        tag
+                        created
+                    }
                     draft{
                         summary{
                             modalities
@@ -42,6 +46,14 @@ class FetchResult:
     skipped: list[dict] = field(default_factory=list)
 
 
+def latest_snapshot(snapshots: list[dict] | None) -> dict | None:
+    """The snapshot created last, or None if the dataset has no snapshots."""
+    valid = [s for s in (snapshots or []) if s and s.get("tag")]
+    if not valid:
+        return None
+    return max(valid, key=lambda s: s.get("created") or "")
+
+
 def failed_edge_indexes(errors: list[dict]) -> dict[int, list[str]] | None:
     """
     Map page position -> error messages, if every error points inside a
@@ -68,7 +80,7 @@ def fetch_eeg_datasets() -> FetchResult:
     result = FetchResult()
     cursor = None
 
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(timeout=120.0) as client:
         while True:
             response = client.post(
                 OPENNEURO_GRAPHQL_URL,
@@ -104,12 +116,15 @@ def fetch_eeg_datasets() -> FetchResult:
                     })
                     continue
 
+                snapshot = latest_snapshot(node.get("snapshots"))
                 record = RawDatasetRecord(
                     external_id=node["id"],
                     name=node.get("name"),
                     summary=(node.get("draft") or {}).get("summary"),
                     analytics=node.get("analytics"),
                     fetched_at=fetched_at,
+                    snapshot_tag=snapshot["tag"] if snapshot else None,
+                    snapshot_created=snapshot.get("created") if snapshot else None,
                 )
                 if record.is_eeg():
                     result.records.append(record)
