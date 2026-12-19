@@ -14,102 +14,119 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: the 477 EEG datasets stored as of the latest run. OpenNeuro's listing
-held 474 on 2026-11-19 (about 827,000 files and roughly 30 TB for those 474, by
-OpenNeuro's own counts) and 477 on 2026-11-27. All checks ran on all 477
-versions, and the three datasets added after the first 474 produced no new
-findings: the counts are identical. 7 further datasets fail to load from the API
-and are excluded (the same 7 in the first full fetch and on 2026-11-27), so it
-is unknown whether they are EEG.
+Sample: the 485 EEG datasets stored as of the latest run (December 2026), each
+at its latest OpenNeuro snapshot. OpenNeuro's EEG listing held 474 datasets on
+2026-11-19 (about 827,000 files and roughly 30 TB for those 474, by OpenNeuro's
+own counts for their drafts), 477 on 2026-11-27 and 485 in the December run. 7
+datasets failed to load from the API on both earlier full fetches and are
+excluded, so it is unknown whether they are EEG. Earlier runs stored each
+dataset as its mutable draft, and two of their findings do not appear on
+snapshots; they are marked below.
 
 **Metadata checks**
 
-- 1 dataset still has template placeholder text in its name and a task label
-- 9 datasets document no tasks at all
-- 7 pairs of datasets were flagged as candidate duplicates. Each pair has a
-  matching normalized name, matching task metadata, and sizes within 0.47% of
-  each other. Their file lists were then compared:
+- 1 of 485 datasets has template placeholder text in its name and a task label
+- 13 of 485 datasets document no tasks at all (9 of 477 on the drafts)
+- 7 pairs of datasets are flagged as candidate duplicates. Each pair has a
+  matching normalized name, matching task metadata, and sizes within 1% of each
+  other. Their file lists were then compared:
 
-| Pair | Size gap | Files (A / B) | Same path | Same path and size | Manual review |
-|---|---|---|---|---|---|
-| ds002791 / ds003420 | 0.005% | 650 / 975 | 650 | 555 | Different versions of the same dataset |
-| ds002833 / ds003421 | 0.468% | 626 / 1031 | 626 | 561 | Different versions of the same dataset |
-| ds005872 / ds007338 | 0.006% | 17 / 20 | 17 | 4 | Same dataset (identical or a different version) |
-| ds007314 / ds007315 | 0.0% | 78 / 79 | 78 | 76 | Same dataset (identical or a different version) |
-| ds007666 / ds007667 | 0.0% | 666 / 666 | 666 | 666 | Same dataset (identical or a different version) |
-| ds007823 / ds008082 | 0.0% | 1568 / 1569 | 1568 | 1165 | Same dataset (identical or a different version) |
-| ds007895 / ds007949 | 0.0% | 458 / 448 | 448 | 379 | Same dataset (identical or a different version) |
+| Pair | Files (A / B) | Same path | Same path and size | Manual review |
+|---|---|---|---|---|
+| ds005872 / ds007338 | 20 / 20 | 20 | 6 | Same dataset (identical or a different version) |
+| ds007314 / ds007315 | 78 / 79 | 78 | 76 | Same dataset (identical or a different version) |
+| ds007666 / ds007667 | 666 / 666 | 666 | 666 | Same dataset (identical or a different version) |
+| ds007895 / ds007949 | 458 / 448 | 448 | 379 | Same dataset (identical or a different version) |
+| ds008082 / ds009198 | 1569 / 1571 | 1569 | 1388 | Not reviewed |
+| ds008867 / ds009033 | 195 / 196 | 195 | 194 | Not reviewed |
+| ds009167 / ds009169 | 1195 / 1196 | 1195 | 1194 | Not reviewed |
 
 This table is produced by the `duplicate_file_overlap` check and can be
 regenerated with `db/queries/duplicate_pairs.sql`. "Same path" counts the files
 of dataset A whose path also exists in B, and "Same path and size" counts those
 that also have the same size.
 
-All seven flagged pairs were checked by hand on the OpenNeuro pages,
-and each is the same dataset, either an identical upload
-or a different version of it. That is 7 of 7 for the pairs the heuristic
-flagged. It says nothing about copies it does not flag, such as renamed ones,
-and seven pairs from one reviewer is a small sample. Low file overlap did not
-mean a false positive: `ds005872` / `ds007338` matches in size for only 4 of 17
-files and was still confirmed, so the overlap numbers describe how close two
+On the draft-based run, 7 pairs were flagged and all 7 were checked by hand on
+the OpenNeuro pages: each is the same dataset, either an identical upload or a
+different version of it. On the latest snapshots the heuristic flags 7 pairs
+again, but not the same 7. Four of the earlier pairs are still flagged (marked
+as reviewed above), three dropped out (`ds002791` / `ds003420`,
+`ds002833` / `ds003421`, `ds007823` / `ds008082`), and three new ones appeared
+that have not been reviewed. Which of name, size or tasks changed for the
+dropped pairs was not checked. Low file overlap did not mean a false positive:
+`ds005872` / `ds007338` matches in size for only 6 of 20 files (4 of 17 on the
+drafts) and was still confirmed, so the overlap numbers describe how close two
 copies are, not whether they are duplicates. Shared paths alone are weak
 evidence, because BIDS file names are standardized, and neither measure is
-proof, because the listings store no content hash.
+proof, because the listings store no content hash. Copies the heuristic does
+not flag, such as renamed ones, are not covered, and a handful of pairs from
+one reviewer is a small sample.
 
 **File-tree findings**
 
-- 107,593 EEG recordings are stored across 476 dataset versions, found from
-  their file lists, plus 62 more that no top-level `sub-*` folder leads to
-  (107,655 in total). The largest dataset (`ds004395`) has a listing of 62,640
-  files, 6,483 recordings and 364 subjects.
-- `empty_file_listing` flags 1 of 477 versions. `ds008837` reports 158 files
-  in OpenNeuro's summary, but its draft file listing was empty on two separate
-  fetches.
-- `recordings_outside_subject_folders` flags 2 of 477 versions, with 62
-  recordings that no top-level `sub-*` folder leads to: `ds004584` (32,
-  inside `LTAE_Rest_BIDS/`) and `ds008867` (30, inside `openneuro_upload/`).
-  Both also have ordinary top-level `sub-*` folders (149 and 30), so the layout
-  is mixed. In `ds008867`, all 120 files in the wrapper's subject folders have a
-  top-level file with the same path and size, which looks like a duplicate
-  copy. In `ds004584`, all 224 have a top-level file with the same path, but
-  none of the 32 `.set` or 32 `.fdt` recording files match in size (the
-  wrapper's are 81 to 83% of the top-level size on average), while the sidecar
-  files are very close in size (127 of 160 identical). These 62 recordings are
-  not stored per subject, so they are counted and reported.
-- A dataset's file count never equals OpenNeuro's summary count (0 of 473
-  non-empty listings). Excluding `derivatives`, `sourcedata`, `code` and
-  dotfiles, 392 of 473 (83%) are within 5 files of the summary, which suggests
-  the summary mostly counts the raw dataset. About 80 datasets still differ by
-  more than 5, and the reason is unknown.
+- 106,830 EEG recordings were found in the latest-snapshot file lists of the
+  485 datasets, all under a top-level `sub-*` folder. The largest dataset
+  (`ds004395`, snapshot 2.0.0) has a listing of 62,640 files, 6,483 recordings
+  and 364 subjects.
+- `empty_file_listing` and `recordings_outside_subject_folders` flag 0 of 485
+  versions on the snapshots. On the drafts they flagged 1 and 2 of 477 in late
+  November, and neither finding reproduces on snapshots:
+  - `ds008837`: its draft file list was empty on two fetches while OpenNeuro's
+    summary reported 158 files. On 2026-12-19 the draft lists 291 files (38
+    `.set` recordings, 18 subjects). Whether the draft changed or the earlier
+    responses were bad ones that the sync stored as valid is unknown.
+  - `ds004584` and `ds008867`: in late November their drafts held 62 recordings
+    outside any top-level `sub-*` folder (32 inside `LTAE_Rest_BIDS/`, 30
+    inside `openneuro_upload/`), next to ordinary top-level subject folders (149
+    and 30). The drafts still do on 2026-12-19, and the latest snapshots do
+    not. In `ds008867` every file in the wrapper's subject folders had a
+    top-level file with the same path and size, which looks like a duplicate
+    copy. In `ds004584` none of the 32 `.set` or 32 `.fdt` files matched in size
+    (the wrapper's were 81 to 83% of the top-level size on average), while 127
+    of 160 sidecar files did.
+- Draft-era file counts: a draft listing's file count never equalled the
+  summary's count (0 of 473 non-empty listings), and excluding `derivatives`,
+  `sourcedata`, `code` and dotfiles, 392 of 473 (83%) were within 5 files, which
+  suggests the summary mostly counts the raw dataset. Listings and summaries
+  now come from the same snapshot, and this comparison has not been repeated.
 
 **About the data source**
 
-- 42 of 468 file-list requests (9%) failed on the first pass with a
-  server-side error, all within the first 175 requests. All 42 succeeded on a
-  rerun, so the sync now retries twice before it skips a dataset.
-- The 7 datasets that fail in the dataset listing failed the same way in both
-  full fetches, so they look persistent, unlike the file-list failures.
+- 42 of 468 draft file-list requests (9%) failed on the first pass with a
+  server-side error, all within the first 175 requests, and all 42 succeeded on
+  a rerun, so the sync retries twice before it skips a dataset. On the snapshot
+  run all 485 file-list requests succeeded and none was skipped.
+- The 7 datasets that fail in the dataset listing failed the same way on both
+  earlier full fetches, so they look persistent, unlike the file-list failures.
+- 305 of the 477 datasets surveyed in November have two or more snapshots (172
+  have one, 1,286 snapshots in total, at most 33 for one dataset), so most have
+  a version history that is not ingested yet.
 
 ## Architecture
 
 ```
 OpenNeuro GraphQL API
    |
-   |-- dataset listing (paginated) --> validate + EEG filter --> datasets, dataset_versions
+   |-- dataset listing (paginated, with each dataset's snapshot tags)
+   |      --> EEG filter --> latest snapshot's metadata (retries)
+   |      --> datasets, dataset_versions   (one version = one snapshot tag)
    |
-   '-- file listing per dataset (retries) --> dataset_file_listings (JSONB)
+   '-- file listing per version (snapshot tag, retries) --> dataset_file_listings (JSONB)
                                                     |
                                         find_recordings (pure function)
                                                     v
                                                 recordings
 
 Check runner --> check_results (status, severity, evidence, rule_version)
-   reads dataset_versions        (metadata and cross-dataset checks)
-   reads dataset_file_listings   (file-tree checks)
+   reads the latest version of each dataset   (metadata and cross-dataset checks)
+   reads dataset_file_listings                (file-tree checks)
 ```
 
 - **Schema** is managed by Flyway migrations in `db/migrations`, owned by no
   single service.
+- **Versions** are OpenNeuro snapshots: a dataset's version is its latest
+  snapshot tag, so a result belongs to a fixed state of the dataset. A new
+  snapshot becomes a new version on the next run.
 - **Checks** implement a small interface and are registered in the runner.
   Each result records the rule version that produced it. File-tree checks read
   one stored listing at a time, and a version with no listing is counted as
@@ -138,7 +155,7 @@ The seed step loads the check catalog and needs a Bash-style shell (Git Bash,
 Linux or macOS). Then run the pipeline with scripts:
 
 ```bash
-python run_ingestion.py        # dataset metadata
+python run_ingestion.py        # dataset metadata, from each dataset's latest snapshot
 python run_file_listings.py    # file lists and recordings (15 to 45 minutes the first time)
 python run_checks.py
 pytest tests/
@@ -157,12 +174,16 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 
 ## Status
 
-- [x] Ingestion from OpenNeuro (draft versions)
+- [x] Ingestion of each dataset's latest snapshot as its version (`draft` only
+      as a fallback)
 - [x] Structural checks: `placeholder_metadata`, `empty_tasks`
 - [x] Cross-dataset duplicate-candidate check
-- [x] File listings and EEG recordings for every stored dataset version
+- [x] File listings and EEG recordings for every stored version
 - [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`
+- [x] File-list overlap for flagged duplicate pairs: `duplicate_file_overlap`
 - [x] Dagster assets, jobs, and weekly schedules
+- [ ] Version history: ingest and check every snapshot, and report what
+      changed between versions
 - [ ] More file-tree checks (candidates: incomplete BrainVision sets, missing
       required root files)
 - [ ] Signal-level checks (MNE)
@@ -171,17 +192,21 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 ## Known limitations
 
 - Datasets that OpenNeuro's API fails to return are skipped and reported, not
-  ingested (7 in the latest run), so the results exclude them
-- All datasets are versioned as `draft`, and file listings are fetched once and
-  never refreshed, so later changes to a dataset are not detected
+  ingested, so the results exclude them
+- Only the latest snapshot of each dataset is stored, so there is no version
+  history yet, and an older version keeps its old results once a newer one is
+  ingested
+- Results describe published snapshots, not current drafts, and drafts can
+  differ: the drafts of `ds004584` and `ds008867` still have recordings outside
+  a top-level subject folder that their snapshots do not
+- A dataset is selected as EEG by its draft's modalities, and its snapshot's
+  modalities are not re-checked
 - Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
-  first 50 datasets. All 7 flagged pairs were confirmed by hand, but that
-  measures only the pairs it flags, and the check only looks at pairs the
-  name-and-size heuristic already flagged, so a renamed copy is not found
+  first 50 datasets, 4 of the 7 currently flagged pairs have been reviewed by
+  hand, and only pairs the name-and-size heuristic flags are compared, so a
+  renamed copy is not found
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
-- The 62 recordings outside a top-level subject folder are not stored in the
-  `recordings` table, so per-recording checks would not see them
 - The run entrypoints and Dagster definitions have no automated tests, and
   there is no CI, so the suite is run by hand before merging
 - Schedules only fire while Dagster is running, and the three schedules do not
