@@ -23,6 +23,8 @@ class RawDatasetRecord(BaseModel):
     summary: Optional[OpenNeuroDatasetSummary] = None
     analytics: Optional[OpenNeuroDatasetAnalytics] = None
     fetched_at: datetime
+    snapshot_tag: Optional[str] = None
+    snapshot_created: Optional[str] = None
 
     def is_eeg(self) -> bool:
         if not self.summary:
