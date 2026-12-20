@@ -55,10 +55,12 @@ def run_checks(
     checks: list[Check] | None = None,
     cross_checks: list[CrossDatasetCheck] | None = None,
     listing_checks: list[ListingCheck] | None = None,
+    cross_versions: list[dict] | None = None,
 ) -> Counter:
     checks = ALL_CHECKS if checks is None else checks
     cross_checks = default_cross_checks(conn) if cross_checks is None else cross_checks
     listing_checks = ALL_LISTING_CHECKS if listing_checks is None else listing_checks
+    cross_versions = versions if cross_versions is None else cross_versions
     definitions = get_check_definitions(conn)
     summary: Counter = Counter()
 
@@ -88,19 +90,19 @@ def run_checks(
                 status, evidence = "error", {"exception": repr(exc)}
             record(check, definition, version["id"], status, evidence)
 
-    # Cross-dataset checks: one call per check, over all versions
+    # Cross-dataset checks: one call per check, over the latest version of each dataset
     for check in cross_checks:
         definition = _resolve(check, definitions)
         if definition is None:
             continue
         try:
-            outcomes = check.run_all(versions)
+            outcomes = check.run_all(cross_versions)
         except Exception as exc:
             # a crash affects every version, so every version gets an error row
             outcomes = {
-                v["id"]: CheckOutcome("error", {"exception": repr(exc)}) for v in versions
+                v["id"]: CheckOutcome("error", {"exception": repr(exc)}) for v in cross_versions
             }
-        for version in versions:
+        for version in cross_versions:
             outcome = outcomes.get(version["id"]) or CheckOutcome(
                 "error", {"exception": "check returned no outcome for this version"}
             )

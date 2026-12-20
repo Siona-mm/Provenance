@@ -13,10 +13,11 @@ def run() -> dict:
     run_id = create_pipeline_run(conn)
 
     try:
-        versions = get_dataset_versions(conn)
-        print(f"Running checks on {len(versions)} dataset versions")
+        versions = get_dataset_versions(conn, latest_only=False)
+        latest = get_dataset_versions(conn)
+        print(f"Running checks on {len(versions)} dataset versions ({len(latest)} latest)")
 
-        summary = run_checks(conn, run_id, versions)
+        summary = run_checks(conn, run_id, versions, cross_versions=latest)
         for (check_name, status), count in sorted(summary.items()):
             print(f"  {check_name}: {status} x {count}")
 
