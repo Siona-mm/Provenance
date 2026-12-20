@@ -22,7 +22,7 @@ def run(limit: int | None = None) -> dict:
     run_id = create_pipeline_run(conn)
 
     try:
-        versions = get_versions_missing_listing(conn)
+        versions = get_versions_missing_listing(conn, latest_only=False)
         if limit is not None:
             versions = versions[:limit]
         print(f"Fetching file listings for {len(versions)} dataset versions")
