@@ -97,30 +97,37 @@ def mark_pipeline_run_failed(conn, run_id: int) -> None:
     conn.commit()
 
 
-def get_dataset_versions(conn) -> list[dict]:
-    """The latest version of each dataset, by snapshot creation time."""
+def get_dataset_versions(conn, latest_only: bool = True) -> list[dict]:
+    """Latest version per dataset by default, or every version, oldest first."""
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT DISTINCT ON (dv.dataset_id)
-                   dv.id, d.external_id, dv.version_label, dv.raw_metadata
-            FROM dataset_versions dv
-            JOIN datasets d ON d.id = dv.dataset_id
-            ORDER BY dv.dataset_id,
-                     dv.raw_metadata->>'snapshot_created' DESC NULLS LAST,
-                     dv.id DESC;
-            """
-        )
+        if latest_only:
+            cur.execute(
+                """
+                SELECT DISTINCT ON (dv.dataset_id)
+                       dv.id, d.external_id, dv.version_label, dv.raw_metadata
+                FROM dataset_versions dv
+                JOIN datasets d ON d.id = dv.dataset_id
+                ORDER BY dv.dataset_id,
+                         dv.raw_metadata->>'snapshot_created' DESC NULLS LAST,
+                         dv.id DESC;
+                """
+            )
+        else:
+            cur.execute(
+                """
+                SELECT dv.id, d.external_id, dv.version_label, dv.raw_metadata
+                FROM dataset_versions dv
+                JOIN datasets d ON d.id = dv.dataset_id
+                ORDER BY d.external_id,
+                         dv.raw_metadata->>'snapshot_created' ASC NULLS LAST,
+                         dv.id;
+                """
+            )
         rows = cur.fetchall()
 
     return [
-        {
-            "id": row[0],
-            "external_id": row[1],
-            "version_label": row[2],
-            "raw_metadata": row[3],
-        }
-        for row in rows
+        {"id": r[0], "external_id": r[1], "version_label": r[2], "raw_metadata": r[3]}
+        for r in rows
     ]
 
 
@@ -200,31 +207,42 @@ def upsert_file_listing(conn, dataset_version_id: int, listing: list[dict]) -> N
     conn.commit()
 
 
-def get_versions_missing_listing(conn) -> list[dict]:
-    """Latest versions that have no stored file listing yet."""
+def get_versions_missing_listing(conn, latest_only: bool = True) -> list[dict]:
+    """Versions with no stored file listing, newest first within a dataset."""
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            WITH latest AS (
-                SELECT DISTINCT ON (dv.dataset_id)
-                       dv.id, dv.dataset_id, dv.version_label
-                FROM dataset_versions dv
-                ORDER BY dv.dataset_id,
-                         dv.raw_metadata->>'snapshot_created' DESC NULLS LAST,
-                         dv.id DESC
+        if latest_only:
+            cur.execute(
+                """
+                WITH latest AS (
+                    SELECT DISTINCT ON (dv.dataset_id)
+                           dv.id, dv.dataset_id, dv.version_label
+                    FROM dataset_versions dv
+                    ORDER BY dv.dataset_id,
+                             dv.raw_metadata->>'snapshot_created' DESC NULLS LAST,
+                             dv.id DESC
+                )
+                SELECT l.id, d.external_id, l.version_label
+                FROM latest l
+                JOIN datasets d ON d.id = l.dataset_id
+                LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = l.id
+                WHERE fl.dataset_version_id IS NULL
+                ORDER BY d.external_id;
+                """
             )
-            SELECT l.id, d.external_id, l.version_label
-            FROM latest l
-            JOIN datasets d ON d.id = l.dataset_id
-            LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = l.id
-            WHERE fl.dataset_version_id IS NULL
-            ORDER BY d.external_id;
-            """
-        )
+        else:
+            cur.execute(
+                """
+                SELECT dv.id, d.external_id, dv.version_label
+                FROM dataset_versions dv
+                JOIN datasets d ON d.id = dv.dataset_id
+                LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = dv.id
+                WHERE fl.dataset_version_id IS NULL
+                ORDER BY d.external_id,
+                         dv.raw_metadata->>'snapshot_created' DESC NULLS LAST;
+                """
+            )
         rows = cur.fetchall()
-    return [
-        {"id": row[0], "external_id": row[1], "version_label": row[2]} for row in rows
-    ]
+    return [{"id": r[0], "external_id": r[1], "version_label": r[2]} for r in rows]
 
 
 def get_known_versions(conn) -> set[tuple[str, str]]:

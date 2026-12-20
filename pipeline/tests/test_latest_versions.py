@@ -47,3 +47,21 @@ def test_known_versions_contains_every_stored_label(db_conn, cleanup_dataset):
 
     assert ("test-ds-latest-d", "1.0.0") in known
     assert ("test-ds-latest-d", "2.0.0") in known
+
+
+def test_every_version_is_returned_oldest_first_when_asked(db_conn, cleanup_dataset):
+    ids = _two_versions(db_conn, cleanup_dataset, "test-ds-latest-e", newest_first=True)
+
+    mine = [v for v in get_dataset_versions(db_conn, latest_only=False)
+            if v["external_id"] == "test-ds-latest-e"]
+
+    assert [v["id"] for v in mine] == [ids["1.0.0"], ids["2.0.0"]]
+
+
+def test_missing_listing_can_cover_every_version_newest_first(db_conn, cleanup_dataset):
+    ids = _two_versions(db_conn, cleanup_dataset, "test-ds-latest-f", newest_first=False)
+
+    mine = [v["id"] for v in get_versions_missing_listing(db_conn, latest_only=False)
+            if v["external_id"] == "test-ds-latest-f"]
+
+    assert mine == [ids["2.0.0"], ids["1.0.0"]]
