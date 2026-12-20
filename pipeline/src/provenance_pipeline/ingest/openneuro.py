@@ -116,18 +116,19 @@ def fetch_eeg_datasets() -> FetchResult:
                     })
                     continue
 
-                snapshot = latest_snapshot(node.get("snapshots"))
-                record = RawDatasetRecord(
-                    external_id=node["id"],
-                    name=node.get("name"),
-                    summary=(node.get("draft") or {}).get("summary"),
-                    analytics=node.get("analytics"),
-                    fetched_at=fetched_at,
-                    snapshot_tag=snapshot["tag"] if snapshot else None,
-                    snapshot_created=snapshot.get("created") if snapshot else None,
-                )
-                if record.is_eeg():
-                    result.records.append(record)
+                snapshots = [s for s in (node.get("snapshots") or []) if s and s.get("tag")]
+                for snapshot in snapshots or [None]:
+                    record = RawDatasetRecord(
+                        external_id=node["id"],
+                        name=node.get("name"),
+                        summary=(node.get("draft") or {}).get("summary"),
+                        analytics=node.get("analytics"),
+                        fetched_at=fetched_at,
+                        snapshot_tag=snapshot["tag"] if snapshot else None,
+                        snapshot_created=snapshot.get("created") if snapshot else None,
+                    )
+                    if record.is_eeg():
+                        result.records.append(record)
 
             next_cursor = page["pageInfo"]["endCursor"]
             # stop at the last page, and never loop on a cursor that doesn't advance

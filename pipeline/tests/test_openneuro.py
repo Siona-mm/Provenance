@@ -212,7 +212,7 @@ def test_latest_snapshot_of_nothing_is_none():
 
 
 @respx.mock
-def test_fetch_records_the_latest_snapshot_tag():
+def test_fetch_returns_one_record_per_snapshot():
     edge = _edge("ds000001")
     edge["node"]["snapshots"] = [
         {"tag": "1.0.0", "created": "2023-01-12T14:43:59.000Z"},
@@ -220,7 +220,18 @@ def test_fetch_records_the_latest_snapshot_tag():
     ]
     respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_page([edge])))
 
-    record = fetch_eeg_datasets().records[0]
+    records = fetch_eeg_datasets().records
 
-    assert record.snapshot_tag == "1.1.0"
-    assert record.snapshot_created == "2023-01-15T15:47:42.000Z"
+    assert [(r.snapshot_tag, r.snapshot_created) for r in records] == [
+        ("1.0.0", "2023-01-12T14:43:59.000Z"),
+        ("1.1.0", "2023-01-15T15:47:42.000Z"),
+    ]
+
+
+@respx.mock
+def test_dataset_without_snapshots_gets_one_draft_record():
+    edge = _edge("ds000001")
+    edge["node"]["snapshots"] = []
+    respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_page([edge])))
+
+    assert [r.snapshot_tag for r in fetch_eeg_datasets().records] == [None]
