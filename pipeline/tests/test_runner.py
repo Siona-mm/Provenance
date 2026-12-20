@@ -195,3 +195,19 @@ def test_summarize_groups_counts_by_status_and_by_check():
 
     assert result["by_status"] == {"fail": 4, "pass": 96}
     assert result["by_check"]["empty_tasks"] == {"fail": 3, "pass": 47}
+
+
+def test_cross_checks_run_only_on_the_versions_given_for_them(db_conn, cleanup_dataset):
+    for external_id in ["test-ds-xv-a", "test-ds-xv-b"]:
+        cleanup_dataset(external_id)
+    old = _make_version(db_conn, "test-ds-xv-a", "A", 1, [])
+    new = _make_version(db_conn, "test-ds-xv-b", "B", 1, [])
+    run_id = create_pipeline_run(db_conn)
+
+    summary = run_checks(
+        db_conn, run_id, [old, new],
+        checks=[], listing_checks=[],
+        cross_checks=[CandidateDuplicateDatasets()], cross_versions=[new],
+    )
+
+    assert summary[("candidate_duplicate_datasets", "pass")] == 1
