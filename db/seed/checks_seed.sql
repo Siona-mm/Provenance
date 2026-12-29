@@ -12,3 +12,9 @@ INSERT INTO checks (name, description, category, modality, default_severity) VAL
 ('recordings_outside_subject_folders', 'EEG recordings sit outside any top-level subject folder, so tools that start from the dataset root will not find them', 'structural', NULL, 'medium'),
 ('duplicate_file_overlap', 'For dataset pairs flagged as candidate duplicates, how many file paths and sizes the two file lists share', 'cross_dataset', NULL, 'medium')
 ON CONFLICT (name) DO NOTHING;
+
+
+UPDATE checks
+SET rule_version = 2,
+    description = 'No task label appears in the file names of the stored listing; evidence records the tasks the OpenNeuro summary lists'
+WHERE name = 'empty_tasks';
