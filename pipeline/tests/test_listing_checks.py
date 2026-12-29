@@ -1,6 +1,7 @@
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
     RecordingsOutsideSubjectFolders,
+    TasksFromListing,
 )
 
 
@@ -32,7 +33,6 @@ def test_recordings_in_subject_folders_pass():
 
 
 def test_mixed_layout_fails_with_the_wrapper_in_the_evidence():
-  
     listing = [
         _f("sub-01/eeg/sub-01_task-rest_eeg.edf"),
         _f("LTAE_Rest_BIDS/sub-001/eeg/sub-001_task-Rest_eeg.set"),
@@ -68,7 +68,6 @@ def test_a_wrapper_with_no_recordings_passes():
 
 
 def test_empty_listing_passes_the_outside_folders_check():
-  
     assert RecordingsOutsideSubjectFolders().run([], {}).status == "pass"
 
 
@@ -80,3 +79,26 @@ def test_evidence_is_capped():
     assert outcome.evidence["recordings"] == 15
     assert len(outcome.evidence["top_level_folders"]) == 10
     assert len(outcome.evidence["examples"]) == 3
+
+
+def test_task_labels_in_file_names_pass_even_when_the_summary_has_none():
+    listing = [_f("sub-01/eeg/sub-01_task-rest_eeg.edf")]
+
+    outcome = TasksFromListing().run(listing, {"summary": None})
+
+    assert outcome.status == "pass"
+    assert outcome.evidence["listing_tasks"] == ["rest"]
+    assert outcome.evidence["summary_present"] is False
+
+
+def test_no_task_labels_in_the_files_fails_and_reports_the_summary_tasks():
+    listing = [_f("README"), _f("sub-01/eeg/sub-01_eeg.edf")]
+
+    outcome = TasksFromListing().run(listing, {"summary": {"tasks": ["rest"]}})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence["summary_tasks"] == ["rest"]
+
+
+def test_empty_listing_is_left_to_empty_file_listing():
+    assert TasksFromListing().run([], {}).status == "pass"

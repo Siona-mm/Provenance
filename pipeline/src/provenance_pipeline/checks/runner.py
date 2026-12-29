@@ -13,8 +13,9 @@ from src.provenance_pipeline.checks.cross_dataset import (
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
     RecordingsOutsideSubjectFolders,
+    TasksFromListing,
 )
-from src.provenance_pipeline.checks.structural import PlaceholderMetadata, EmptyTasks
+from src.provenance_pipeline.checks.structural import PlaceholderMetadata
 from src.provenance_pipeline.storage.postgres_store import (
     get_check_definitions,
     get_file_listing,
@@ -22,8 +23,13 @@ from src.provenance_pipeline.storage.postgres_store import (
 )
 
 # To add a check: write the class, add an instance here, seed a row in `checks`.
-ALL_CHECKS: list[Check] = [PlaceholderMetadata(), EmptyTasks()]
-ALL_LISTING_CHECKS: list[ListingCheck] = [EmptyFileListing(), RecordingsOutsideSubjectFolders()]
+# empty_tasks is a listing check since rule version 2, so EmptyTasks is no longer registered.
+ALL_CHECKS: list[Check] = [PlaceholderMetadata()]
+ALL_LISTING_CHECKS: list[ListingCheck] = [
+    EmptyFileListing(),
+    RecordingsOutsideSubjectFolders(),
+    TasksFromListing(),
+]
 
 
 def default_cross_checks(conn) -> list[CrossDatasetCheck]:
@@ -32,7 +38,6 @@ def default_cross_checks(conn) -> list[CrossDatasetCheck]:
         CandidateDuplicateDatasets(),
         DuplicateFileOverlap(lambda version_id: get_file_listing(conn, version_id)),
     ]
-
 
 def _resolve(check, definitions: dict) -> dict | None:
     """Find the catalog row for a check; None means 'skip it'."""

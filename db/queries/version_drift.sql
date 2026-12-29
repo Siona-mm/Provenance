@@ -4,7 +4,7 @@ WITH ordered AS (
   SELECT d.external_id, c.name AS check_name, dv.version_label, cr.status,
          LAG(cr.status) OVER w AS previous_status
   FROM check_results cr
-  JOIN checks c ON c.id = cr.check_id
+  JOIN checks c ON c.id = cr.check_id AND cr.rule_version = c.rule_version
   JOIN dataset_versions dv ON dv.id = cr.dataset_version_id
   JOIN datasets d ON d.id = dv.dataset_id
   WINDOW w AS (PARTITION BY d.id, c.id

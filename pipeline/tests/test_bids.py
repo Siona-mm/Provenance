@@ -1,4 +1,4 @@
-from src.provenance_pipeline.bids import find_recordings
+from src.provenance_pipeline.bids import find_recordings, find_task_labels
 
 def f(name: str, directory: bool = False) -> dict:
     return {"filename": name, "size": 100, "annexed": True, "directory": directory}
@@ -102,3 +102,19 @@ def test_wrapper_folder_leaves_the_subject_empty():
     assert result[0].subject_label is None
 
 
+def test_task_labels_are_read_from_file_names():
+    files = [
+        f("sub-01/eeg/sub-01_task-rest_eeg.edf"),
+        f("sub-01/eeg/sub-01_task-memory_run-1_events.tsv"),
+        f("README"),
+    ]
+    assert find_task_labels(files) == ["memory", "rest"]
+
+
+def test_task_labels_ignore_derivatives_and_folder_names():
+    files = [f("derivatives/x/sub-01_task-hidden_eeg.set"), f("task-folder/notes.txt")]
+    assert find_task_labels(files) == []
+
+
+def test_a_word_ending_in_task_is_not_a_task_label():
+    assert find_task_labels([f("sub-01_multitask-x_eeg.edf")]) == []
