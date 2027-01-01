@@ -23,7 +23,7 @@ follows the API's naming.
 
 **No Spark, no Kafka.** The workload is a weekly batch over a few hundred
 metadata documents and the file listings of new versions. The largest response
-measured was about 7 MB, and the listing table is 39 MB for 1,291 versions. Neither tool
+measured was about 7 MB, and the listing table is 45 MB for 1,291 versions. Neither tool
 would solve a problem this project has.
 
 **Backend deferred, planned as Node/TypeScript.** The pipeline and its
@@ -90,7 +90,7 @@ sample a few files per dataset.
 **Listings live in their own table, one row per dataset version, as JSONB.**
 `dataset_file_listings` (migration V9) keeps raw paths, sizes and the annexed
 flag. Checks read `raw_metadata` for every version on every run, so a listing
-stays out of that row. The table is 39 MB for 1,291 versions. Rejected: one row
+stays out of that row. The table is 45 MB for 1,291 versions. Rejected: one row
 per file, which means about 3.5 million rows, most of them sidecar files that no
 check reads.
 
@@ -105,6 +105,25 @@ error, timeout or unparsable body raises, even when the response also carries
 some data. A partial listing would make a later check report files as missing
 when they exist. The dataset id is validated against `ds` plus digits, and the
 tag against a short character set, before they go into a query string.
+
+**A listing with too few raw files is fetched again, one folder at a time.**
+OpenNeuro can leave files out of the recursive listing without reporting an
+error. Requesting each top-level folder separately returned them: `ds006110`
+1.2.2 went from 2,515 files to 79,473, and its versions 1.0.0 to 1.2.1 each
+gained about 30,000 files and 11 recordings.
+
+The trigger is fewer raw files than the summary's `total_files`. Counting every
+file was tried first and missed 1.0.0 to 1.2.1, because their derivatives hid the
+missing raw files. It is only a hint, since the summary can be the wrong one: of
+the 14 versions it selected, 5 were incomplete and 9 returned the same number of
+files both ways. So the fuller listing is stored and the summary is never treated
+as the truth. Rejected: fetching every listing by folder, which needs one request
+per top-level folder instead of one per version.
+
+If the second fetch fails, the version is skipped and a listing that may be
+incomplete is not stored. One failed folder fails the whole attempt, so a dataset
+with many folders is more likely to be skipped: `ds005507` 1.0.0 was fetched on one
+run and skipped on the next. A skipped version keeps any listing it already has.
 
 **Transient failures are retried, persistent ones are skipped and reported.**
 On the first full pass 42 of 468 draft listing requests (9%) failed with a
@@ -241,11 +260,12 @@ It warns instead of failing when the listing is shorter than the summary's
 `total_files`. The first run failed `ds006110` 1.2.2, whose listing has 2,515
 files against 48,902 for the version before, which looked like lost data. The
 summary counts 6,427 files, and the dataset's GitHub mirror has the recordings at
-that tag, so the listing OpenNeuro returns is incomplete. Listings normally have
-more files than the summary, so a shorter one is a sign that it cannot support a
-"missing" finding. The other 5 datasets were compared with the mirror at the same
-tags for one flagged version or more, except `ds005127`, whose files are in the
-listing, and every comparison agreed.
+that tag, so the listing was incomplete. The sync now repairs such listings, and
+that version passes. The warning stays for any that cannot be repaired.
+
+For the datasets that fail, at least one flagged version of each was compared with
+the mirror at the same tag, and all agreed. The exception is `ds005127`, which was
+not compared: its misnamed files are in the listing.
 
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
@@ -415,10 +435,9 @@ yet implemented.
   batched if that keeps growing.
 - `find_task_labels` reads letters and digits only, so a label with a `+`, which
   BIDS allows, is recorded cut short. Pass and fail are not affected.
-- OpenNeuro can return an incomplete listing with no error, so "complete or
-  absent" holds for failed requests but not for this case. 7 of 1,291 stored
-  listings are shorter than the summary's file count (`ds006110` 1.2.2 by far the
-  most). The sync stores them as valid, and only `no_raw_recordings` allows for it.
+- An incomplete listing is only noticed if it has fewer raw files than the summary
+  counts. Missing derivatives are not noticed, and neither is anything in the 21
+  versions whose summary has no count.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
 - There is no CI. The suite is run by hand before merging, and one merge
