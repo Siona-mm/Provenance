@@ -58,6 +58,26 @@ Only one of them is a latest version, `ds003816` 1.0.2:
 `ds006110` 1.2.2 looked like an eleventh case, but OpenNeuro's listing was
 incomplete, not the dataset (see "About the data source").
 
+**Incomplete BrainVision recordings**
+
+BIDS requires three files for a BrainVision recording: `.vhdr` (header), `.vmrk`
+(event markers) and `.eeg` (signal). In 27 versions of 13 datasets at least one
+recording lacks a file (`incomplete_brainvision`). These 9 are latest versions:
+
+| Dataset | Version | Result | Signal or header missing | Only markers missing |
+|---|---|---|---|---|
+| ds003620 | 1.1.1 | fail | 2 | 0 |
+| ds004067 | 1.0.1 | fail | 2 | 1 |
+| ds005273 | 1.0.0 | fail | 1 | 2 |
+| ds005815 | 2.0.1 | fail | 1 | 0 |
+| ds006576 | 1.0.5 | fail | 2 | 0 |
+| ds007454 | 1.0.1 | fail | 3 | 0 |
+| ds003944 | 1.0.1 | warning | 0 | 82 (all) |
+| ds003947 | 1.0.1 | warning | 0 | 61 (all) |
+| ds009133 | 2.0.0 | warning | 0 | 2 |
+
+The other 18 are older versions. 15 of them fail and 3 get a warning.
+
 **Duplicate datasets**
 
 31 of 486 datasets hold the same raw recordings as another dataset. They form 13
@@ -105,8 +125,9 @@ different names.
 **Changes between versions**
 
 Comparing each version with the one before it (805 comparisons,
-`db/queries/version_drift.sql`), the per-version checks changed result 9 times:
+`db/queries/version_drift.sql`), the per-version checks changed result 19 times:
 
+- `incomplete_brainvision`: 6 introduced and 4 fixed
 - `no_raw_recordings`: 2 introduced and 4 fixed
 - `empty_tasks`: 1 introduced (`ds003816`) and 1 fixed (`ds003505`)
 - `placeholder_metadata`: 1 fixed
@@ -242,13 +263,12 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Duplicate groups by shared raw recordings: `shared_recordings`
 - [x] File listings and EEG recordings for every stored version
 - [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`,
-      `no_raw_recordings`
+      `no_raw_recordings`, `incomplete_brainvision`
 - [x] File-list overlap for flagged duplicate pairs: `duplicate_file_overlap`
 - [x] Dagster assets, jobs, and weekly schedules
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
-- [ ] More file-tree checks (candidates: incomplete BrainVision sets, missing
-      required root files)
+- [ ] More file-tree checks (candidate: missing required root files)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
