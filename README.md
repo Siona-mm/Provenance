@@ -87,23 +87,29 @@ ds002791, ds002833, ds003816, ds004075, ds004502, ds004598, ds004980, ds005089,
 ds005273, ds005274, ds005486, ds005571, ds006171, ds007028, ds008095, ds008709 and
 ds009206.
 
-**Cut-off recordings (trial)**
+**Cut-off recordings**
 
-An `.edf` or `.bdf` header says how large the file should be. The smallest recording
-of each format in each dataset was compared with its header, 111 files in all, and 5
-are cut off:
+An `.edf` or `.bdf` header says how large the file should be (`truncated_recordings`).
+Of the 32,552 recordings in latest versions whose header could be read from
+OpenNeuro, 61 are smaller than that, so their end is missing. They come from 10
+datasets:
 
-| Dataset | Recording | Size found | Share of the expected size |
+| Dataset | Version | Recordings cut off | Share of the file present |
 |---|---|---|---|
-| ds004563 | sub-40, ses-03, touchdecoding | 52 MB | 6% |
-| ds005170 | sub-02, ses-04, imagine, run-027 | 38 MB | 8% |
-| ds005841 | sub-039, signalscreen | 0.3 MB | 2% |
-| ds007181 | sub-51, sleep | 86 MB | 21% |
-| ds009134 | sub-12, detection | 794 MB | 79% |
+| ds005841 | 1.0.0 | 31 of 288 | 1% to 91% |
+| ds004563 | 1.0.1 | 14 of 119 | 6% to 98% |
+| ds005170 | 1.1.2 | 8 of 225 | 7% to 11% |
+| ds005540 | 1.0.7 | 2 of 103 | 61% and 97% |
+| ds002720 | 1.0.1 | 1 of 165 | 56% |
+| ds003626 | 2.1.2 | 1 of 30 | all but the last 1.8 KB |
+| ds004395 | 2.0.0 | 1 of 6,483 | 50% |
+| ds005857 | 1.0.0 | 1 of 110 | 72% |
+| ds007181 | 1.0.1 | 1 of 59 | 21% |
+| ds009134 | 1.0.0 | 1 of 28 | 79% |
 
-100 match exactly, 1 has a header that contradicts itself (`ds003343`), and 5 could
-not be checked. This is a sample of 32,647 recordings, not a total, and it is not
-stored as a check result yet.
+Two more datasets get a warning because their files can't be judged. All 59
+recordings of `ds003343` declare a header size that contradicts the rest of the
+header, and OpenNeuro refuses access to the 95 recordings of `ds009215`.
 
 **Duplicate datasets**
 
@@ -241,9 +247,9 @@ Check runner --> check_results (status, severity, evidence, rule_version)
   duplicate rows.
 - **File listings** are stored raw as JSONB. Recordings are derived from them
   by a tested pure function and can be re-derived without network access.
-- **Orchestration**: Dagster defines three assets (`eeg_datasets`,
-  `file_listings`, `check_results`), each with its own job and weekly schedule
-  (Mondays 06:00, 06:30 and 07:00 UTC). Each run reports its counts as asset
+- **Orchestration**: Dagster defines four assets (`eeg_datasets`,
+  `file_listings`, `recording_headers`, `check_results`), each with its own job and
+  weekly schedule (Mondays 06:00, 06:30, 06:45 and 07:00 UTC). Each run reports its counts as asset
   metadata.
 
 ## Run it
@@ -263,6 +269,7 @@ Linux or macOS). Then run the pipeline with scripts:
 ```bash
 python run_ingestion.py        # dataset metadata, from every snapshot
 python run_file_listings.py    # file lists and recordings (slow the first time: about 1,300 requests)
+python run_recording_headers.py  # .edf and .bdf headers, latest versions only (about 30 minutes the first time)
 python run_checks.py
 pytest tests/
 ```
@@ -272,9 +279,6 @@ GitHub runs the same tests on every pull request and on `main`
 
 `python run_file_listings.py --recheck-short` fetches stored listings again if they
 have fewer raw files than OpenNeuro counts.
-
-`python run_truncation_sample.py` runs the cut-off recordings trial. It downloads
-headers only and stores nothing.
 
 `python run_rebuild_recordings.py` re-derives recordings from the stored
 listings after a change to the parser.
@@ -303,7 +307,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
 - [x] Tests run on GitHub for every pull request
-- [ ] Signal-level checks (MNE)
+- [x] Header check for `.edf` and `.bdf` files: `truncated_recordings`
+- [ ] Header checks for the other formats, and signal-level checks (MNE)
 - [ ] API and UI
 
 ## Known limitations
@@ -322,10 +327,12 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - An incomplete file listing is only noticed if it has fewer raw files than
   OpenNeuro's summary counts. Missing derivatives, and the 21 versions without a
   count, are not covered
+- `truncated_recordings` covers `.edf` and `.bdf` files in latest versions, not
+  `.set` or BrainVision files
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
 - The run entrypoints and Dagster definitions have no automated tests
-- Schedules only fire while Dagster is running, and the three schedules do not
+- Schedules only fire while Dagster is running, and the four schedules do not
   enforce order
 
 See [docs/decisions.md](docs/decisions.md) for design decisions and rejected
