@@ -1,4 +1,5 @@
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -14,10 +15,48 @@ SNAPSHOT_QUERY = (
     'query { snapshot(datasetId: "%s", tag: "%s") { files(recursive: true) { '
     + FIELDS + " } } }"
 )
+# one level only, and the only queries that need ids: a folder's id is its `tree` argument
+TOP_LEVEL_QUERY = 'query { snapshot(datasetId: "%s", tag: "%s") { files { id ' + FIELDS + " } } }"
+FOLDER_QUERY = (
+    'query { snapshot(datasetId: "%s", tag: "%s") { files(tree: "%s", recursive: true) { '
+    + FIELDS + " } } }"
+)
+FOLDER_ID_PATTERN = re.compile(r"[0-9a-f]{40,64}")
+FOLDER_WORKERS = 4
 
 
 class ListingError(Exception):
     """Raised when a file listing can't be fetched completely."""
+
+
+def _request_files(client: httpx.Client, query: str, label: str, is_draft: bool = False) -> list[dict]:
+    """The `files` entries of one request. Anything short of a clean answer raises."""
+    try:
+        response = client.post(OPENNEURO_GRAPHQL_URL, json={"query": query})
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ListingError(f"Failed to fetch file listing for {label}") from exc
+
+    if payload.get("errors"):
+        raise ListingError(f"GraphQL errors for {label}: {payload['errors']}")
+
+    data = payload.get("data") or {}
+    if is_draft:
+        files = ((data.get("dataset") or {}).get("draft") or {}).get("files")
+    else:
+        files = (data.get("snapshot") or {}).get("files")
+    if files is None:
+        raise ListingError(f"No file listing returned for {label}")
+    return files
+
+
+def _keep_files(entries: list[dict], folder: str = "") -> list[dict]:
+    return [
+        {"filename": folder + f["filename"], "size": f["size"], "annexed": f["annexed"]}
+        for f in entries
+        if not f["directory"]
+    ]
 
 
 def fetch_file_listing(
@@ -30,27 +69,37 @@ def fetch_file_listing(
         raise ValueError(f"Invalid version label: {version_label!r}")
 
     query = DRAFT_QUERY % dataset_id if is_draft else SNAPSHOT_QUERY % (dataset_id, version_label)
+    label = f"{dataset_id}@{version_label or 'draft'}"
+    return _keep_files(_request_files(client, query, label, is_draft))
 
-    try:
-        response = client.post(OPENNEURO_GRAPHQL_URL, json={"query": query})
-        response.raise_for_status()
-        payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise ListingError(f"Failed to fetch file listing for {dataset_id}") from exc
 
-    if payload.get("errors"):
-        raise ListingError(f"GraphQL errors for {dataset_id}: {payload['errors']}")
+def fetch_file_listing_by_folder(
+    client: httpx.Client, dataset_id: str, version_label: str
+) -> list[dict]:
+    """
+    The same listing, requested one top-level folder at a time. Slower, but it
+    returns files that OpenNeuro can leave out of the single recursive request.
+    """
+    if not DATASET_ID_PATTERN.fullmatch(dataset_id):
+        raise ValueError(f"Invalid dataset ID: {dataset_id!r}")
+    if not TAG_PATTERN.fullmatch(version_label):
+        raise ValueError(f"Invalid version label: {version_label!r}")
 
-    data = payload.get("data") or {}
-    if is_draft:
-        files = ((data.get("dataset") or {}).get("draft") or {}).get("files")
-    else:
-        files = (data.get("snapshot") or {}).get("files")
-    if files is None:
-        raise ListingError(f"No file listing returned for {dataset_id}@{version_label or 'draft'}")
+    label = f"{dataset_id}@{version_label}"
+    top_level = _request_files(client, TOP_LEVEL_QUERY % (dataset_id, version_label), label)
+    folders = [entry for entry in top_level if entry["directory"]]
+    for folder in folders:
+        if not FOLDER_ID_PATTERN.fullmatch(folder["id"] or ""):
+            raise ListingError(f"Unexpected folder id in {label}: {folder['id']!r}")
 
-    return [
-        {"filename": f["filename"], "size": f["size"], "annexed": f["annexed"]}
-        for f in files
-        if not f["directory"]
-    ]
+    def fetch_folder(folder: dict) -> list[dict]:
+        name = folder["filename"]
+        query = FOLDER_QUERY % (dataset_id, version_label, folder["id"])
+        # names inside a folder are relative to it
+        return _keep_files(_request_files(client, query, f"{label}/{name}"), f"{name}/")
+
+    listing = _keep_files(top_level)
+    with ThreadPoolExecutor(max_workers=FOLDER_WORKERS) as executor:
+        for files in executor.map(fetch_folder, folders):
+            listing.extend(files)
+    return listing

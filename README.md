@@ -55,10 +55,8 @@ Only one of them is a latest version, `ds003816` 1.0.2:
 | ds005530 | 1.0.0 | MRI only (EEG added in 1.0.1) |
 | ds005127 | 1.0.0 to 1.0.4 | 234 EEG recordings without the `_eeg` ending (renamed in 2.0.0) |
 
-One more version, `ds006110` 1.2.2, gets a warning instead of a fail. OpenNeuro's
-listing for it has 2,515 files and no recordings, but its own summary counts
-6,427, and the dataset's GitHub mirror has the recordings at that tag. The
-listing is incomplete, not the dataset.
+`ds006110` 1.2.2 looked like an eleventh case, but OpenNeuro's listing was
+incomplete, not the dataset (see "About the data source").
 
 **Duplicate datasets**
 
@@ -107,17 +105,16 @@ different names.
 **Changes between versions**
 
 Comparing each version with the one before it (805 comparisons,
-`db/queries/version_drift.sql`), the per-version checks changed result 10 times:
+`db/queries/version_drift.sql`), the per-version checks changed result 9 times:
 
-- `no_raw_recordings`: 3 introduced (one of them the incomplete listing of
-  `ds006110`) and 4 fixed
+- `no_raw_recordings`: 2 introduced and 4 fixed
 - `empty_tasks`: 1 introduced (`ds003816`) and 1 fixed (`ds003505`)
 - `placeholder_metadata`: 1 fixed
 
 **File-tree findings**
 
-- 106,865 EEG recordings were found in the latest-snapshot file lists of the
-  486 datasets (255,231 across all 1,291 versions), all under a top-level
+- 106,989 EEG recordings were found in the latest-snapshot file lists of the
+  486 datasets (255,399 across all 1,291 versions), all under a top-level
   `sub-*` folder. The longest latest listing (`ds005811`, snapshot 1.0.9) has
   83,367 files.
 - `empty_file_listing` and `recordings_outside_subject_folders` flag 0 of 1,291
@@ -148,6 +145,12 @@ Comparing each version with the one before it (805 comparisons,
   server-side error, all within the first 175 requests, and all 42 succeeded on
   a rerun, so the sync retries twice before it skips a dataset. All 1,291 stored
   versions now have a file list.
+- OpenNeuro can leave files out of a listing without an error. All five versions
+  of `ds006110` were affected: 1.2.2 came back with 2,515 files, and asking for
+  one folder at a time returned 79,473. The sync now does that whenever a listing
+  has fewer raw files than OpenNeuro's summary counts. That selected 14 versions
+  of 9 datasets. The 9 versions that are not `ds006110` were complete: both
+  requests returned the same number of files, so there the count is what is off.
 - The 7 datasets that fail in the dataset listing failed the same way on both
   earlier full fetches, so they look persistent, unlike the file-list failures.
 - 305 of the 486 datasets have two or more snapshots, and 181 have one. The
@@ -215,6 +218,9 @@ python run_checks.py
 pytest tests/
 ```
 
+`python run_file_listings.py --recheck-short` fetches stored listings again if they
+have fewer raw files than OpenNeuro counts.
+
 `python run_rebuild_recordings.py` re-derives recordings from the stored
 listings after a change to the parser.
 
@@ -259,9 +265,9 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
   modalities are not re-checked
 - `shared_recordings` compares paths and sizes, not content, so copies whose
   files were renamed or re-exported are not found
-- OpenNeuro can return an incomplete file listing without an error. 7 of 1,291
-  stored listings are shorter than OpenNeuro's own file count, and only
-  `no_raw_recordings` takes that into account
+- An incomplete file listing is only noticed if it has fewer raw files than
+  OpenNeuro's summary counts. Missing derivatives, and the 21 versions without a
+  count, are not covered
 - Task labels are read up to the first character that is not a letter or digit,
   so a label with a `+`, which BIDS allows, is recorded cut short. Pass and fail
   are not affected

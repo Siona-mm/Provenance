@@ -34,7 +34,10 @@ def test_missing_listing_considers_only_the_latest_version(db_conn, cleanup_data
     ids = _two_versions(db_conn, cleanup_dataset, "test-ds-latest-c", newest_first=False)
 
     mine = [v for v in get_versions_missing_listing(db_conn) if v["external_id"] == "test-ds-latest-c"]
-    assert mine == [{"id": ids["2.0.0"], "external_id": "test-ds-latest-c", "version_label": "2.0.0"}]
+    assert mine == [{
+        "id": ids["2.0.0"], "external_id": "test-ds-latest-c", "version_label": "2.0.0",
+        "summary_total_files": None,
+    }]
 
     upsert_file_listing(db_conn, ids["2.0.0"], [])
     assert [v for v in get_versions_missing_listing(db_conn) if v["external_id"] == "test-ds-latest-c"] == []

@@ -82,3 +82,11 @@ def find_signal_files(files: list[dict]) -> set[tuple[str, int]]:
         if size:    # a missing or zero size can't show that two files match
             signal_files.add((path, size))
     return signal_files
+
+
+def count_raw_files(files: list[dict]) -> int:
+    """Files outside derivatives, sourcedata and code, which is roughly what OpenNeuro counts."""
+    return sum(
+        not any(folder in IGNORED_FOLDERS for folder in entry["filename"].split("/")[:-1])
+        for entry in files
+    )

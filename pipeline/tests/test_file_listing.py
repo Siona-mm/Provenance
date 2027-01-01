@@ -3,7 +3,11 @@ import pytest
 import respx
 import json
 
-from src.provenance_pipeline.ingest.file_listing import ListingError, fetch_file_listing
+from src.provenance_pipeline.ingest.file_listing import (
+    ListingError,
+    fetch_file_listing,
+    fetch_file_listing_by_folder,
+)
 from src.provenance_pipeline.ingest.openneuro import OPENNEURO_GRAPHQL_URL
 
 
@@ -149,3 +153,63 @@ def test_invalid_tag_is_rejected_before_any_request():
     with httpx.Client() as client:
         with pytest.raises(ValueError):
             fetch_file_listing(client, "ds000001", '1"; drop')
+
+
+# --- folder by folder -------------------------------------------------------
+
+SUB_01, CODE = "a" * 40, "b" * 40
+
+
+def _entry(filename, directory=False, folder_id=None):
+    return {"id": folder_id, "filename": filename, "size": 1,
+            "directory": directory, "annexed": False}
+
+
+TOP_LEVEL = [_entry("README"), _entry("sub-01", True, SUB_01), _entry("code", True, CODE)]
+
+
+def _fetch_by_folder(answers):
+    """answers: folder id (or None for the top level) -> httpx.Response"""
+    def respond(request):
+        query = json.loads(request.content)["query"]
+        return next((answers[i] for i in answers if i and i in query), answers[None])
+
+    respx.post(OPENNEURO_GRAPHQL_URL).mock(side_effect=respond)
+    with httpx.Client() as client:
+        return fetch_file_listing_by_folder(client, "ds000001", "1.0.0")
+
+
+@respx.mock
+def test_by_folder_joins_the_folders_and_restores_full_paths():
+    result = _fetch_by_folder({
+        None: _snapshot_ok(TOP_LEVEL),
+        SUB_01: _snapshot_ok([_entry("eeg/sub-01_task-rest_eeg.edf"), _entry("eeg", True)]),
+        CODE: _snapshot_ok([_entry("run.m")]),
+    })
+
+    assert [f["filename"] for f in result] == [
+        "README", "sub-01/eeg/sub-01_task-rest_eeg.edf", "code/run.m",
+    ]
+    assert result[0] == {"filename": "README", "size": 1, "annexed": False}
+
+
+@respx.mock
+def test_by_folder_raises_if_one_folder_fails():
+    with pytest.raises(ListingError):
+        _fetch_by_folder({
+            None: _snapshot_ok(TOP_LEVEL),
+            SUB_01: _snapshot_ok([_entry("eeg/sub-01_task-rest_eeg.edf")]),
+            CODE: httpx.Response(500),
+        })
+
+
+@respx.mock
+def test_by_folder_rejects_a_folder_id_that_is_not_a_hash():
+    with pytest.raises(ListingError):
+        _fetch_by_folder({None: _snapshot_ok([_entry("sub-01", True, 'x"; drop')])})
+
+
+def test_by_folder_rejects_an_invalid_tag_before_any_request():
+    with httpx.Client() as client:
+        with pytest.raises(ValueError):
+            fetch_file_listing_by_folder(client, "ds000001", '1"; drop')
