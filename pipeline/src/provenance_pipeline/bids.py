@@ -2,6 +2,8 @@ import re
 from dataclasses import dataclass
 
 RECORDING_EXTENSIONS = {"edf", "bdf", "set", "vhdr"}
+# the files that hold the samples: .vhdr is only a header for a .eeg file
+SIGNAL_EXTENSIONS = {"edf", "bdf", "set", "eeg", "fdt"}
 # these hold derived or source data, so anything below them is not a raw recording
 IGNORED_FOLDERS = {"derivatives", "sourcedata", "code"}
 TASK_ENTITY = re.compile(r"(?:^|_)task-([A-Za-z0-9]+)")
@@ -54,3 +56,29 @@ def find_task_labels(files: list[dict]) -> list[str]:
         if match:
             labels.add(match.group(1))
     return sorted(labels)
+
+
+def find_signal_files(files: list[dict]) -> set[tuple[str, int]]:
+    """
+    (path, size) of every raw EEG data file, ignoring derivatives, sourcedata and code.
+    A .set with a .fdt beside it is skipped: the .fdt holds the samples, and the
+    .set changes whenever events or channel info are edited.
+    """
+    sizes = {
+        entry["filename"]: entry["size"]
+        for entry in files
+        if entry.get("filename") and not entry.get("directory")
+    }
+    signal_files = set()
+    for path, size in sizes.items():
+        *folders, name = path.split("/")
+        if any(folder in IGNORED_FOLDERS for folder in folders):
+            continue
+        stem, _, extension = name.rpartition(".")
+        if not stem.endswith("_eeg") or extension not in SIGNAL_EXTENSIONS:
+            continue
+        if extension == "set" and path[: -len("set")] + "fdt" in sizes:
+            continue
+        if size:    # a missing or zero size can't show that two files match
+            signal_files.add((path, size))
+    return signal_files
