@@ -30,3 +30,7 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO checks (name, description, category, modality, default_severity) VALUES
 ('incomplete_brainvision', 'A raw BrainVision recording lacks one of its three files; fails without the .eeg or .vhdr, warns when only the .vmrk is missing', 'structural', 'EEG', 'high')
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('missing_root_files', 'A file BIDS expects at the top of the dataset is missing; fails without dataset_description.json (required), warns without a README (recommended)', 'structural', NULL, 'medium')
+ON CONFLICT (name) DO NOTHING;
