@@ -22,3 +22,7 @@ WHERE name = 'empty_tasks';
 INSERT INTO checks (name, description, category, modality, default_severity) VALUES
 ('shared_recordings', 'At least half of the larger dataset''s raw EEG files have the same path and size in another dataset, whatever the two are called', 'cross_dataset', NULL, 'medium')
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('no_raw_recordings', 'The version has files but no raw EEG recording; evidence counts EEG files with a non-BIDS name and processed EEG files', 'structural', 'EEG', 'high')
+ON CONFLICT (name) DO NOTHING;

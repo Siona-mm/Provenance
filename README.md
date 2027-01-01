@@ -33,7 +33,7 @@ runs are marked as draft findings.
 | ds004017 | 1.0.0 to 1.0.3 | Raw EEG files have no `task-` label |
 | ds003420 | 1.0.0 to 1.0.2 | Raw EEG files have no `task-` label |
 | ds002791 | 1.0.0 | Raw EEG files have no `task-` label |
-| ds003380 | 1.0.0 | EEG appears to be packed in `.tar.gz` archives, with no `task-` label |
+| ds003380 | 1.0.0 | 11 of 12 subjects have `.tar.gz` archives instead of EEG files, and no name has a `task-` label |
 | ds003505 | 1.0.0, 1.0.1 | No raw EEG files, only processed EEG (fixed in 1.0.2) |
 | ds003816 | 1.0.2 | Only 4 housekeeping files left, down from 6,468 in 1.0.1 |
 
@@ -41,6 +41,24 @@ The BIDS file name template for EEG requires `task-<label>`, so the first three
 break the naming rule. The first version of this check read OpenNeuro's summary
 instead of the file names and failed 66 versions. 55 of those (83%) do have task
 labels in their file names.
+
+**Versions without raw recordings**
+
+10 of 1,291 versions have files but no raw EEG recording (`no_raw_recordings`).
+Only one of them is a latest version, `ds003816` 1.0.2:
+
+| Dataset | Versions | What is there instead |
+|---|---|---|
+| ds003816 | 1.0.2 (latest) | 4 housekeeping files |
+| ds005079 | 1.0.1 | 8 files, no data (restored in 2.0.0) |
+| ds003505 | 1.0.0, 1.0.1 | MRI and processed EEG (raw EEG added in 1.0.2) |
+| ds005530 | 1.0.0 | MRI only (EEG added in 1.0.1) |
+| ds005127 | 1.0.0 to 1.0.4 | 234 EEG recordings without the `_eeg` ending (renamed in 2.0.0) |
+
+One more version, `ds006110` 1.2.2, gets a warning instead of a fail. OpenNeuro's
+listing for it has 2,515 files and no recordings, but its own summary counts
+6,427, and the dataset's GitHub mirror has the recordings at that tag. The
+listing is incomplete, not the dataset.
 
 **Duplicate datasets**
 
@@ -89,9 +107,12 @@ different names.
 **Changes between versions**
 
 Comparing each version with the one before it (805 comparisons,
-`db/queries/version_drift.sql`), the per-version checks changed result 3 times:
-`ds003816` lost its data files, `ds003505` gained raw EEG, and one dataset fixed
-its placeholder text.
+`db/queries/version_drift.sql`), the per-version checks changed result 10 times:
+
+- `no_raw_recordings`: 3 introduced (one of them the incomplete listing of
+  `ds006110`) and 4 fixed
+- `empty_tasks`: 1 introduced (`ds003816`) and 1 fixed (`ds003505`)
+- `placeholder_metadata`: 1 fixed
 
 **File-tree findings**
 
@@ -214,13 +235,14 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Cross-dataset duplicate-candidate check by name, size and tasks
 - [x] Duplicate groups by shared raw recordings: `shared_recordings`
 - [x] File listings and EEG recordings for every stored version
-- [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`
+- [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`,
+      `no_raw_recordings`
 - [x] File-list overlap for flagged duplicate pairs: `duplicate_file_overlap`
 - [x] Dagster assets, jobs, and weekly schedules
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
-- [ ] More file-tree checks (candidates: no raw recordings, incomplete
-      BrainVision sets, missing required root files)
+- [ ] More file-tree checks (candidates: incomplete BrainVision sets, missing
+      required root files)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
@@ -237,8 +259,9 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
   modalities are not re-checked
 - `shared_recordings` compares paths and sizes, not content, so copies whose
   files were renamed or re-exported are not found
-- A version with a few leftover files and no recordings passes
-  `empty_file_listing`. `ds003816` 1.0.2 is only caught by `empty_tasks`
+- OpenNeuro can return an incomplete file listing without an error. 7 of 1,291
+  stored listings are shorter than OpenNeuro's own file count, and only
+  `no_raw_recordings` takes that into account
 - Task labels are read up to the first character that is not a letter or digit,
   so a label with a `+`, which BIDS allows, is recorded cut short. Pass and fail
   are not affected

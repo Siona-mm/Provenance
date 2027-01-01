@@ -1,5 +1,6 @@
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
+    NoRawRecordings,
     RecordingsOutsideSubjectFolders,
     TasksFromListing,
 )
@@ -102,3 +103,73 @@ def test_no_task_labels_in_the_files_fails_and_reports_the_summary_tasks():
 
 def test_empty_listing_is_left_to_empty_file_listing():
     assert TasksFromListing().run([], {}).status == "pass"
+
+
+# --- no_raw_recordings ------------------------------------------------------
+
+
+def test_a_version_with_a_raw_recording_passes():
+    outcome = NoRawRecordings().run([_f("README"), _f("sub-01/eeg/sub-01_task-rest_eeg.edf")], {})
+
+    assert outcome.status == "pass"
+    assert outcome.evidence == {"recordings": 1}
+
+
+def test_leftover_files_without_recordings_fail():
+    # ds003816 1.0.2: the data files are gone and only these are left
+    listing = [
+        _f("CHANGES"), _f("dataset_description.json"), _f(".gitattributes"), _f(".datalad/config"),
+    ]
+    outcome = NoRawRecordings().run(listing, {"summary": {"total_files": 1}})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence == {
+        "files": 4, "summary_total_files": 1, "listing_incomplete": False,
+        "misnamed_eeg_files": 0, "misnamed_examples": [], "processed_eeg_files": 0,
+    }
+
+
+def test_only_processed_eeg_fails_and_is_counted():
+    # ds003505 1.0.0
+    listing = [
+        _f("sub-01/anat/sub-01_T1w.nii.gz"),
+        _f("derivatives/eeglab-v14.1.1/sub-01/sub-01_FACES_250HZ_prepd.set"),
+        _f("derivatives/eeglab-v14.1.1/sub-01/sub-01_FACES_250HZ_prepd.fdt"),
+    ]
+    outcome = NoRawRecordings().run(listing, {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence["processed_eeg_files"] == 1
+    assert outcome.evidence["misnamed_eeg_files"] == 0
+
+
+def test_eeg_files_without_the_eeg_ending_fail_and_are_named():
+    # ds005127 1.0.0; the .eeg data file belongs to the .vhdr and is not counted again
+    stem = "sub-00078/ses-1/eeg/sub-00078_ses-1_task-sleep_run-20170308_0358"
+    outcome = NoRawRecordings().run([_f(f"{stem}.vhdr"), _f(f"{stem}.eeg")], {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence["misnamed_eeg_files"] == 1
+    assert outcome.evidence["misnamed_examples"] == [f"{stem}.vhdr"]
+
+
+def test_misnamed_examples_are_capped():
+    listing = [_f(f"sub-{i:02d}/eeg/sub-{i:02d}_rest.edf") for i in range(5)]
+    outcome = NoRawRecordings().run(listing, {})
+
+    assert outcome.evidence["misnamed_eeg_files"] == 5
+    assert len(outcome.evidence["misnamed_examples"]) == 3
+
+
+def test_empty_listing_is_not_reported_twice():
+    assert NoRawRecordings().run([], {}).status == "pass"
+
+
+def test_a_listing_shorter_than_the_summary_only_warns():
+    # ds006110 1.2.2: the recordings exist, but OpenNeuro's listing leaves them out
+    listing = [_f("README"), _f("sub-PC001/ses-01/sub-PC001_ses-01_scans.tsv")]
+    outcome = NoRawRecordings().run(listing, {"summary": {"total_files": 6427}})
+
+    assert outcome.status == "warning"
+    assert outcome.evidence["listing_incomplete"] is True
+    assert outcome.evidence["summary_total_files"] == 6427
