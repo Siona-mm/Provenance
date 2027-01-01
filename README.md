@@ -134,8 +134,8 @@ Comparing each version with the one before it (805 comparisons,
 
 **File-tree findings**
 
-- 106,989 EEG recordings were found in the latest-snapshot file lists of the
-  486 datasets (255,399 across all 1,291 versions), all under a top-level
+- 106,988 EEG recordings were found in the latest-snapshot file lists of the
+  486 datasets (255,396 across all 1,291 versions), all under a top-level
   `sub-*` folder. The longest latest listing (`ds005811`, snapshot 1.0.9) has
   83,367 files.
 - `empty_file_listing` and `recordings_outside_subject_folders` flag 0 of 1,291

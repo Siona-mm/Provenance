@@ -31,7 +31,8 @@ def find_recordings(files: list[dict]) -> list[Recording]:
             continue
 
         name = parts[-1]
-        if "." not in name:
+        # hidden files are not data: macOS leaves "._" copies beside the real ones
+        if name.startswith(".") or "." not in name:
             continue
         stem, extension = name.rsplit(".", 1)
 

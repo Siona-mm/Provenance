@@ -21,6 +21,14 @@ def test_recording_without_session_has_no_session_label():
     assert result[0].session_label is None
 
 
+def test_hidden_files_are_not_recordings():
+    folder = "sub-001/ses-001/eeg"
+    name = "sub-001_ses-001_task-ExperienceSampling_run-001_eeg.vhdr"    # ds007216
+    result = find_recordings([f(f"{folder}/._{name}"), f(f"{folder}/{name}")])
+
+    assert [r.file_path for r in result] == [f"{folder}/{name}"]
+
+
 def test_root_files_are_not_recordings():
     result = find_recordings([f("README"), f("CHANGES"), f("dataset_description.json")])
     assert result == []

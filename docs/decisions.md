@@ -140,7 +140,9 @@ as a skipped dataset. All 1,291 stored versions have a listing.
 tested with paths taken from real datasets. The header file is the recording
 (`.edf`, `.bdf`, `.set`, `.vhdr`). BrainVision companions (`.vmrk`, `.eeg`) and
 EEGLAB `.fdt` are not counted, so one recording counts once. Anything below a
-`derivatives`, `sourcedata` or `code` folder is ignored at any depth. The
+`derivatives`, `sourcedata` or `code` folder is ignored at any depth, and so are
+hidden files: a macOS `._` copy of a header was stored as a recording in all three
+versions of `ds007216`. The
 extension list and the folder list were written from memory of the BIDS spec
 and have not been checked against it yet. EEG files outside a top-level `sub-*`
 folder cannot be stored, because `recordings.subject_label` is NOT NULL, so they
