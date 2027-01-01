@@ -2,6 +2,7 @@ from src.provenance_pipeline.checks.cross_dataset import (
     find_candidate_duplicates,
     CandidateDuplicateDatasets,
     DuplicateFileOverlap,
+    SharedRecordings,
 )
 
 
@@ -129,3 +130,106 @@ def test_missing_listing_is_reported_as_not_compared():
 
     assert outcomes[1].status == "warning"
     assert outcomes[1].evidence["candidates"] == [{"external_id": "ds002791", "compared": False}]
+
+
+# --- shared_recordings ----------------------------------------------------
+
+
+def _recordings(*sizes):
+    return _listing(*(
+        (f"sub-{i:02d}/eeg/sub-{i:02d}_task-rest_eeg.edf", size)
+        for i, size in enumerate(sizes, start=1)
+    ))
+
+
+def _run_shared(listings):
+    """Every dataset gets its own name, so nothing here can match by name."""
+    versions = [
+        make_version(i, f"ds{i:06d}", f"Study {i}", 1000 * i, []) for i in listings
+    ]
+    return SharedRecordings(listings.get).run_all(versions)
+
+
+def test_same_recordings_under_different_names_are_grouped():
+    outcomes = _run_shared({
+        1: _recordings(10, 20, 30),
+        2: _recordings(10, 20, 30),
+        3: _recordings(11, 21, 31),
+    })
+
+    assert [outcomes[i].status for i in (1, 2, 3)] == ["warning", "warning", "pass"]
+    assert outcomes[1].evidence == {
+        "compared": True,
+        "recordings": 3,
+        "group": ["ds000001", "ds000002"],
+        "matches": [{
+            "external_id": "ds000002", "shared": 3,
+            "recordings_other": 3, "share_of_larger": 1.0,
+        }],
+    }
+
+
+def test_three_copies_form_one_group_even_if_one_recording_changed():
+    outcomes = _run_shared({
+        1: _recordings(10, 20, 30, 40),
+        2: _recordings(10, 20, 30, 40),
+        3: _recordings(10, 20, 30, 99),
+    })
+
+    group = ["ds000001", "ds000002", "ds000003"]
+    assert all(outcomes[i].evidence["group"] == group for i in (1, 2, 3))
+
+
+def test_datasets_linked_only_through_a_third_share_its_group():
+    # 1 and 3 share nothing directly
+    outcomes = _run_shared({
+        1: _recordings(10, 20, 31, 41),
+        2: _recordings(10, 20, 30, 40),
+        3: _recordings(11, 21, 30, 40),
+    })
+
+    assert outcomes[1].evidence["group"] == ["ds000001", "ds000002", "ds000003"]
+    assert [m["external_id"] for m in outcomes[1].evidence["matches"]] == ["ds000002"]
+
+
+def test_one_recording_taken_from_a_big_study_is_a_partial_overlap():
+    outcomes = _run_shared({
+        1: _recordings(*range(10, 27)),
+        2: _recordings(10),
+        3: _recordings(10),
+    })
+
+    assert outcomes[1].status == "pass"
+    assert "group" not in outcomes[1].evidence
+    assert [m["external_id"] for m in outcomes[1].evidence["partial_overlaps"]] == [
+        "ds000002", "ds000003",
+    ]
+    # the two copies are still grouped, without pulling the big study in
+    assert outcomes[2].evidence["group"] == ["ds000002", "ds000003"]
+
+
+def test_same_paths_with_different_sizes_do_not_match():
+    outcomes = _run_shared({1: _recordings(10, 20), 2: _recordings(11, 21)})
+
+    assert outcomes[1].status == outcomes[2].status == "pass"
+    assert outcomes[1].evidence == {"compared": True, "recordings": 2}
+
+
+def test_edited_set_files_still_match_through_their_data_files():
+    def listing(set_size):
+        return _listing(
+            ("sub-01/eeg/sub-01_task-pvt_eeg.set", set_size),
+            ("sub-01/eeg/sub-01_task-pvt_eeg.fdt", 500),
+        )
+
+    outcomes = _run_shared({1: listing(40), 2: listing(60)})
+
+    assert outcomes[1].status == "warning"
+
+
+def test_datasets_that_cannot_be_compared_say_why():
+    outcomes = _run_shared({1: None, 2: _listing(("README", 1)), 3: _listing(("README", 1))})
+
+    assert outcomes[1].status == outcomes[2].status == "pass"
+    assert outcomes[1].evidence == {"compared": False, "reason": "no stored listing"}
+    assert outcomes[2].evidence == {"compared": False, "reason": "no raw EEG files"}
