@@ -38,3 +38,7 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO checks (name, description, category, modality, default_severity) VALUES
 ('truncated_recordings', 'An .edf or .bdf file is smaller than its header says, so part of the recording is missing; warns when a file can''t be judged', 'signal', 'EEG', 'high')
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('sidecar_mismatch', 'The _eeg.json describes a sampling rate no signal in the .edf or .bdf file has, or more EEG channels than the file has; warns when the rate can''t be compared', 'signal', 'EEG', 'high')
+ON CONFLICT (name) DO NOTHING;

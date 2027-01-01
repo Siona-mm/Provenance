@@ -1,4 +1,9 @@
-from src.provenance_pipeline.bids import find_recordings, find_signal_files, find_task_labels
+from src.provenance_pipeline.bids import (
+    find_recordings,
+    find_sidecars,
+    find_signal_files,
+    find_task_labels,
+)
 
 def f(name: str, directory: bool = False) -> dict:
     return {"filename": name, "size": 100, "annexed": True, "directory": directory}
@@ -162,3 +167,20 @@ def test_signal_files_ignore_derivatives_other_files_and_missing_sizes():
         ("README", 1),
     )
     assert find_signal_files(files) == set()
+
+
+def test_sidecars_are_found_in_every_folder_above_most_general_first():
+    recording = "sub-01/eeg/sub-01_task-rest_run-1_eeg.edf"
+    files = [
+        "sub-01/eeg/sub-01_task-rest_run-1_eeg.json", "task-rest_eeg.json",
+        "task-memory_eeg.json", "sub-02/eeg/sub-02_task-rest_eeg.json",
+        "sub-01/eeg/sub-01_task-rest_run-2_eeg.json", "sub-01/eeg/._sub-01_eeg.json",
+        "derivatives/task-rest_eeg.json",
+    ]
+    assert find_sidecars([recording], files) == {
+        recording: ["task-rest_eeg.json", "sub-01/eeg/sub-01_task-rest_run-1_eeg.json"],
+    }
+
+
+def test_a_recording_without_a_sidecar_gets_an_empty_list():
+    assert find_sidecars(["sub-01_eeg.edf"], ["README"]) == {"sub-01_eeg.edf": []}

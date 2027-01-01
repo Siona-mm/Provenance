@@ -23,7 +23,8 @@ def _header(records=10, samples=(100, 100, 20), header_bytes=None) -> bytes:
         + str(size).ljust(8) + " " * 44 + str(records).ljust(8) + "1".ljust(8)
         + str(signals).ljust(4)
     )
-    per_signal = " " * 216 * signals + "".join(str(s).ljust(8) for s in samples)
+    labels = "".join(name.ljust(16) for name in ("Fz", "Cz", "EDF Annotations"))
+    per_signal = labels[:16 * signals].ljust(216 * signals) + "".join(str(s).ljust(8) for s in samples)
     return (fixed + per_signal + " " * 32 * signals).encode("latin-1")
 
 
@@ -35,6 +36,9 @@ def test_the_expected_size_follows_from_the_header(extension, sample_bytes):
     header = parse_header(_header(), extension)
 
     assert header.signals == 3
+    assert header.signal_samples == [100, 100, 20]
+    assert header.signal_labels == ["Fz", "Cz", "EDF Annotations"]
+    assert header.record_seconds == 1
     assert header.expected_size == HEADER_BYTES + 10 * 220 * sample_bytes
 
 

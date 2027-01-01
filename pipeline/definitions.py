@@ -46,7 +46,7 @@ def file_listings() -> dg.MaterializeResult:
 @dg.asset(
     deps=[file_listings],
     group_name="provenance",
-    description="Headers of the .edf and .bdf recordings in each dataset's latest version",
+    description="Headers and _eeg.json files of the .edf and .bdf recordings in latest versions",
 )
 def recording_headers() -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata=run_recording_headers.run())
