@@ -116,6 +116,10 @@ def test_task_labels_ignore_derivatives_and_folder_names():
     assert find_task_labels(files) == []
 
 
+def test_a_plus_is_part_of_a_task_label():
+    assert find_task_labels([f("sub-01_task-faces+n+back_eeg.edf")]) == ["faces+n+back"]
+
+
 def test_a_word_ending_in_task_is_not_a_task_label():
     assert find_task_labels([f("sub-01_multitask-x_eeg.edf")]) == []
 
