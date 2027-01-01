@@ -1,11 +1,14 @@
 import pytest
 
 from src.provenance_pipeline.ingest.file_listing import ListingError
-from src.provenance_pipeline.ingest.listing_sync import sync_file_listings
+from src.provenance_pipeline.ingest.listing_sync import find_short_listings, sync_file_listings
 from src.provenance_pipeline.storage.postgres_store import (
+    get_dataset_versions,
+    get_file_listing,
     get_versions_missing_listing,
     upsert_dataset,
     upsert_dataset_version,
+    upsert_file_listing,
 )
 
 LISTING = [
@@ -148,3 +151,100 @@ def test_the_version_label_is_passed_to_the_fetch_function(db_conn, cleanup_data
     sync_file_listings(db_conn, None, [version], fetch=fake_fetch, sleep=lambda seconds: None)
 
     assert seen == ["2.0.0"]
+
+
+# --- listings shorter than OpenNeuro's own count ------------------------------
+
+
+def _snapshot(db_conn, cleanup_dataset, external_id, total_files):
+    cleanup_dataset(external_id)
+    dataset_id = upsert_dataset(db_conn, external_id, "Short listing test")
+    metadata = {"name": "x", "summary": {"total_files": total_files}}
+    version_id, _ = upsert_dataset_version(db_conn, dataset_id, "1.0.0", metadata)
+    return next(v for v in get_versions_missing_listing(db_conn) if v["id"] == version_id)
+
+
+def _sync(db_conn, version, listing, fetch_by_folder):
+    return sync_file_listings(
+        db_conn, None, [version],
+        fetch=lambda client, dataset_id, version_label=None: listing,
+        fetch_by_folder=fetch_by_folder,
+        sleep=lambda seconds: None,
+    )
+
+
+def _must_not_run(client, dataset_id, version_label):
+    raise AssertionError("fetched by folder without a reason")
+
+
+def test_a_short_listing_is_replaced_by_the_fuller_one(db_conn, cleanup_dataset):
+    version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-short", total_files=3)
+
+    result = _sync(db_conn, version, LISTING[:1], lambda *args: LISTING)
+
+    assert get_file_listing(db_conn, version["id"]) == LISTING
+    assert result.recordings_stored == 1
+    assert result.rechecked == [{
+        "external_id": "test-ds-sync-short", "version_label": "1.0.0",
+        "files": 1, "files_by_folder": 3,
+    }]
+
+
+def test_a_short_listing_that_is_complete_is_kept(db_conn, cleanup_dataset):
+    # the summary can be the wrong one, as in ds004395 1.0.0
+    version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-complete", total_files=99)
+
+    result = _sync(db_conn, version, LISTING, lambda *args: LISTING)
+
+    assert result.fetched == 1
+    assert get_file_listing(db_conn, version["id"]) == LISTING
+
+
+def test_a_short_listing_is_not_stored_if_it_cannot_be_rechecked(db_conn, cleanup_dataset):
+    version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-norecheck", total_files=99)
+
+    def fails(client, dataset_id, version_label):
+        raise ListingError("fetch failed")
+
+    result = _sync(db_conn, version, LISTING, fails)
+
+    assert result.fetched == 0
+    assert [s["external_id"] for s in result.skipped] == ["test-ds-sync-norecheck"]
+    assert get_file_listing(db_conn, version["id"]) is None
+
+
+@pytest.mark.parametrize("total_files", [None, 3])
+def test_other_listings_are_not_rechecked(db_conn, cleanup_dataset, total_files):
+    version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-normal", total_files)
+
+    result = _sync(db_conn, version, LISTING, _must_not_run)
+
+    assert result.fetched == 1
+    assert result.rechecked == []
+
+
+def test_stored_short_listings_can_be_found_again(db_conn, cleanup_dataset):
+    short = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-find-a", total_files=99)
+    normal = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-find-b", total_files=3)
+    for version in (short, normal):
+        upsert_file_listing(db_conn, version["id"], LISTING)
+
+    ids = {short["id"], normal["id"]}
+    versions = [v for v in get_dataset_versions(db_conn) if v["id"] in ids]
+
+    assert find_short_listings(db_conn, versions) == [short]
+
+
+def test_derivatives_do_not_hide_missing_raw_files(db_conn, cleanup_dataset):
+    # ds006110 1.2.1: 48,902 files listed, but fewer raw files than OpenNeuro counts
+    version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-deriv", total_files=3)
+    derivatives = [
+        {"filename": f"derivatives/x/{i}.html", "size": 1, "annexed": False} for i in range(5)
+    ]
+
+    result = _sync(
+        db_conn, version, LISTING[:1] + derivatives, lambda *args: LISTING + derivatives
+    )
+
+    assert len(result.rechecked) == 1
+    assert get_file_listing(db_conn, version["id"]) == LISTING + derivatives

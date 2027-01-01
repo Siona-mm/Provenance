@@ -207,6 +207,16 @@ def upsert_file_listing(conn, dataset_version_id: int, listing: list[dict]) -> N
     conn.commit()
 
 
+def _listing_target(row: tuple) -> dict:
+    """What the listing sync needs to know about a version."""
+    return {
+        "id": row[0],
+        "external_id": row[1],
+        "version_label": row[2],
+        "summary_total_files": row[3],
+    }
+
+
 def get_versions_missing_listing(conn, latest_only: bool = True) -> list[dict]:
     """Versions with no stored file listing, newest first within a dataset."""
     with conn.cursor() as cur:
@@ -215,13 +225,14 @@ def get_versions_missing_listing(conn, latest_only: bool = True) -> list[dict]:
                 """
                 WITH latest AS (
                     SELECT DISTINCT ON (dv.dataset_id)
-                           dv.id, dv.dataset_id, dv.version_label
+                           dv.id, dv.dataset_id, dv.version_label, dv.raw_metadata
                     FROM dataset_versions dv
                     ORDER BY dv.dataset_id,
                              dv.raw_metadata->>'snapshot_created' DESC NULLS LAST,
                              dv.id DESC
                 )
-                SELECT l.id, d.external_id, l.version_label
+                SELECT l.id, d.external_id, l.version_label,
+                       (l.raw_metadata->'summary'->>'total_files')::int
                 FROM latest l
                 JOIN datasets d ON d.id = l.dataset_id
                 LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = l.id
@@ -232,7 +243,8 @@ def get_versions_missing_listing(conn, latest_only: bool = True) -> list[dict]:
         else:
             cur.execute(
                 """
-                SELECT dv.id, d.external_id, dv.version_label
+                SELECT dv.id, d.external_id, dv.version_label,
+                       (dv.raw_metadata->'summary'->>'total_files')::int
                 FROM dataset_versions dv
                 JOIN datasets d ON d.id = dv.dataset_id
                 LEFT JOIN dataset_file_listings fl ON fl.dataset_version_id = dv.id
@@ -242,7 +254,7 @@ def get_versions_missing_listing(conn, latest_only: bool = True) -> list[dict]:
                 """
             )
         rows = cur.fetchall()
-    return [{"id": r[0], "external_id": r[1], "version_label": r[2]} for r in rows]
+    return [_listing_target(row) for row in rows]
 
 
 def get_known_versions(conn) -> set[tuple[str, str]]:

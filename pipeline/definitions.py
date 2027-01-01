@@ -34,6 +34,7 @@ def file_listings() -> dg.MaterializeResult:
             "requested": result["requested"],
             "fetched": result["fetched"],
             "skipped": result["skipped"],
+            "rechecked": result["rechecked"],
             "recordings_stored": result["recordings_stored"],
             "recordings_without_subject": result["recordings_without_subject"],
             "pipeline_run_id": result["pipeline_run_id"],
