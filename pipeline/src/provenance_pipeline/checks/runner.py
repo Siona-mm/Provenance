@@ -13,6 +13,7 @@ from src.provenance_pipeline.checks.cross_dataset import (
 )
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
+    IncompleteBrainVision,
     NoRawRecordings,
     RecordingsOutsideSubjectFolders,
     TasksFromListing,
@@ -32,6 +33,7 @@ ALL_LISTING_CHECKS: list[ListingCheck] = [
     RecordingsOutsideSubjectFolders(),
     TasksFromListing(),
     NoRawRecordings(),
+    IncompleteBrainVision(),
 ]
 
 

@@ -3,6 +3,7 @@ from collections import Counter
 from src.provenance_pipeline.bids import (
     IGNORED_FOLDERS,
     RECORDING_EXTENSIONS,
+    find_incomplete_brainvision,
     find_recordings,
     find_task_labels,
 )
@@ -102,4 +103,31 @@ class NoRawRecordings(ListingCheck):
             "misnamed_eeg_files": len(misnamed),
             "misnamed_examples": sorted(misnamed)[:3],
             "processed_eeg_files": processed,
+        })
+
+
+class IncompleteBrainVision(ListingCheck):
+    """
+    BIDS requires a .vhdr, .vmrk and .eeg for every BrainVision recording. Without
+    the .eeg or the .vhdr the signal is lost or can't be read, so that fails. Without
+    only the .vmrk the signal is still there and the event markers are not, so that warns.
+    """
+    name = "incomplete_brainvision"
+    rule_version = 1
+
+    def run(self, listing: list[dict], metadata: dict) -> CheckOutcome:
+        incomplete = find_incomplete_brainvision(listing)
+        if not incomplete:
+            return CheckOutcome("pass", {})
+
+        unreadable = [stem for stem, missing in incomplete.items() if missing != ["vmrk"]]
+        # the worst cases first, so the capped examples show them
+        examples = unreadable + [stem for stem in incomplete if stem not in unreadable]
+        return CheckOutcome("fail" if unreadable else "warning", {
+            "missing_signal_or_header": len(unreadable),
+            "missing_markers_only": len(incomplete) - len(unreadable),
+            "examples": [
+                {"recording": stem, "missing": incomplete[stem]}
+                for stem in examples[:MAX_EXAMPLES_IN_EVIDENCE]
+            ],
         })
