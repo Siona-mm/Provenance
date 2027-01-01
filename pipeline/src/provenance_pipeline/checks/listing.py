@@ -1,6 +1,11 @@
 from collections import Counter
 
-from src.provenance_pipeline.bids import find_recordings, find_task_labels
+from src.provenance_pipeline.bids import (
+    IGNORED_FOLDERS,
+    RECORDING_EXTENSIONS,
+    find_recordings,
+    find_task_labels,
+)
 from src.provenance_pipeline.checks.base import CheckOutcome, ListingCheck
 
 MAX_FOLDERS_IN_EVIDENCE = 10
@@ -54,3 +59,47 @@ class TasksFromListing(ListingCheck):
             "summary_present": summary is not None,
         }
         return CheckOutcome("pass" if labels else "fail", evidence)
+
+
+class NoRawRecordings(ListingCheck):
+    """
+    Fails when a version has files but no raw EEG recording. The evidence tells
+    the causes apart: EEG files without the `_eeg` ending, only processed EEG,
+    or no EEG file at all.
+
+    It only warns when the listing is shorter than OpenNeuro's own file count,
+    because then the recordings may exist and be missing from the listing.
+    """
+    name = "no_raw_recordings"
+    rule_version = 1
+
+    def run(self, listing: list[dict], metadata: dict) -> CheckOutcome:
+        if not listing:
+            return CheckOutcome("pass", {})    # reported by empty_file_listing
+
+        recordings = find_recordings(listing)
+        if recordings:
+            return CheckOutcome("pass", {"recordings": len(recordings)})
+
+        misnamed, processed = [], 0
+        for entry in listing:
+            path = entry.get("filename") or ""
+            *folders, name = path.split("/")
+            if entry.get("directory") or name.rpartition(".")[2] not in RECORDING_EXTENSIONS:
+                continue
+            if any(folder in IGNORED_FOLDERS for folder in folders):
+                processed += 1
+            else:
+                misnamed.append(path)
+
+        summary_total = (metadata.get("summary") or {}).get("total_files")
+        listing_incomplete = summary_total is not None and len(listing) < summary_total
+
+        return CheckOutcome("warning" if listing_incomplete else "fail", {
+            "files": len(listing),
+            "summary_total_files": summary_total,
+            "listing_incomplete": listing_incomplete,
+            "misnamed_eeg_files": len(misnamed),
+            "misnamed_examples": sorted(misnamed)[:3],
+            "processed_eeg_files": processed,
+        })
