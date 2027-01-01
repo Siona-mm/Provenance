@@ -268,9 +268,6 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - An incomplete file listing is only noticed if it has fewer raw files than
   OpenNeuro's summary counts. Missing derivatives, and the 21 versions without a
   count, are not covered
-- Task labels are read up to the first character that is not a letter or digit,
-  so a label with a `+`, which BIDS allows, is recorded cut short. Pass and fail
-  are not affected
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
 - The run entrypoints and Dagster definitions have no automated tests, and

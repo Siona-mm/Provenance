@@ -6,7 +6,8 @@ RECORDING_EXTENSIONS = {"edf", "bdf", "set", "vhdr"}
 SIGNAL_EXTENSIONS = {"edf", "bdf", "set", "eeg", "fdt"}
 # these hold derived or source data, so anything below them is not a raw recording
 IGNORED_FOLDERS = {"derivatives", "sourcedata", "code"}
-TASK_ENTITY = re.compile(r"(?:^|_)task-([A-Za-z0-9]+)")
+# BIDS labels are letters, digits and +
+TASK_ENTITY = re.compile(r"(?:^|_)task-([A-Za-z0-9+]+)")
 
 
 @dataclass
