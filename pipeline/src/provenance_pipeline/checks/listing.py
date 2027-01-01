@@ -13,6 +13,9 @@ MAX_FOLDERS_IN_EVIDENCE = 10
 MAX_EXAMPLES_IN_EVIDENCE = 3
 MAX_LABELS_IN_EVIDENCE = 10
 
+DESCRIPTION_NAME = "dataset_description.json"
+README_NAMES = {"README", "README.md", "README.rst", "README.txt"}
+
 
 class EmptyFileListing(ListingCheck):
     name = "empty_file_listing"
@@ -131,3 +134,29 @@ class IncompleteBrainVision(ListingCheck):
                 for stem in examples[:MAX_EXAMPLES_IN_EVIDENCE]
             ],
         })
+
+
+class MissingRootFiles(ListingCheck):
+    """
+    BIDS requires dataset_description.json at the top of a dataset, so that fails.
+    It only recommends a README, so a missing one warns.
+    """
+    name = "missing_root_files"
+    rule_version = 1
+
+    def run(self, listing: list[dict], metadata: dict) -> CheckOutcome:
+        if not listing:
+            return CheckOutcome("pass", {})    # reported by empty_file_listing
+
+        # a file in a folder keeps its slashes, so only root files can match
+        names = {entry.get("filename") for entry in listing}
+        missing = []
+        if DESCRIPTION_NAME not in names:
+            missing.append(DESCRIPTION_NAME)
+        if names.isdisjoint(README_NAMES):
+            missing.append("README")
+
+        if not missing:
+            return CheckOutcome("pass", {})
+        status = "fail" if DESCRIPTION_NAME in missing else "warning"
+        return CheckOutcome(status, {"missing": missing})

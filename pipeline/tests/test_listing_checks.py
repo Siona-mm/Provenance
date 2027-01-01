@@ -3,6 +3,7 @@ import pytest
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
     IncompleteBrainVision,
+    MissingRootFiles,
     NoRawRecordings,
     RecordingsOutsideSubjectFolders,
     TasksFromListing,
@@ -233,3 +234,41 @@ def test_hidden_and_derived_files_are_not_brainvision_recordings():
         _f("derivatives/clean/sub-01_task-rest_eeg.vhdr"),
     ]
     assert IncompleteBrainVision().run(listing, {}).status == "pass"
+
+
+# --- missing_root_files -------------------------------------------------------
+
+DESCRIPTION = _f("dataset_description.json")
+
+
+@pytest.mark.parametrize("readme", ["README", "README.md", "README.rst", "README.txt"])
+def test_a_description_and_any_bids_readme_pass(readme):
+    assert MissingRootFiles().run([DESCRIPTION, _f(readme)], {}).status == "pass"
+
+
+def test_a_missing_description_fails():
+    outcome = MissingRootFiles().run([_f("README")], {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence == {"missing": ["dataset_description.json"]}
+
+
+def test_a_missing_readme_only_warns():
+    outcome = MissingRootFiles().run([DESCRIPTION], {})
+
+    assert outcome.status == "warning"
+    assert outcome.evidence == {"missing": ["README"]}
+
+
+def test_root_files_inside_a_folder_do_not_count():
+    listing = [
+        _f("derivatives/fmriprep/dataset_description.json"), _f("code/README"),
+    ]
+    outcome = MissingRootFiles().run(listing, {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence == {"missing": ["dataset_description.json", "README"]}
+
+
+def test_missing_root_files_leaves_an_empty_listing_to_the_other_check():
+    assert MissingRootFiles().run([], {}).status == "pass"

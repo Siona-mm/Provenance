@@ -282,6 +282,15 @@ run label. The check does not read the `.vhdr`, which also names the files it
 belongs to. Hidden files are ignored, because `ds007216` has 147 macOS `._` files
 that would otherwise look like recordings without a header.
 
+**`missing_root_files` follows the levels in the BIDS schema.** The schema marks
+`dataset_description.json` as required and `README` as recommended, so the first
+fails and the second warns. A README may also end in `.md`, `.rst` or `.txt`. Names
+are matched exactly, and a file inside a folder does not count. No version fails, and
+46 versions of 30 datasets have no README. The 19 that are latest versions were
+compared with the GitHub mirror at the same tag: 17 have no README there either, and
+the mirrors of `ds008095` and `ds009206` are empty. Only presence is checked, not
+whether the files are valid or useful.
+
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
 takes the (path, size) of every raw EEG data file in each dataset's latest
@@ -446,7 +455,7 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually, now about 9,200 per run. It should be
+- Each result is committed individually, now about 10,500 per run. It should be
   batched if that keeps growing.
 - An incomplete listing is only noticed if it has fewer raw files than the summary
   counts. Missing derivatives are not noticed, and neither is anything in the 21
