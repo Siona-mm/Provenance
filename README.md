@@ -249,6 +249,9 @@ python run_checks.py
 pytest tests/
 ```
 
+GitHub runs the same tests on every pull request and on `main`
+(`.github/workflows/tests.yml`), against an empty database built from the migrations.
+
 `python run_file_listings.py --recheck-short` fetches stored listings again if they
 have fewer raw files than OpenNeuro counts.
 
@@ -278,6 +281,7 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Dagster assets, jobs, and weekly schedules
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
+- [x] Tests run on GitHub for every pull request
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
@@ -299,8 +303,7 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
   count, are not covered
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
-- The run entrypoints and Dagster definitions have no automated tests, and
-  there is no CI, so the suite is run by hand before merging
+- The run entrypoints and Dagster definitions have no automated tests
 - Schedules only fire while Dagster is running, and the three schedules do not
   enforce order
 
