@@ -1,13 +1,16 @@
+import json
+
 import httpx
 import pytest
 import respx
 
-from run_truncation_sample import pick_recordings
 from src.provenance_pipeline.edf import HeaderFormatError, compare_size, parse_header
+from src.provenance_pipeline.ingest.openneuro import OPENNEURO_GRAPHQL_URL
 from src.provenance_pipeline.ingest.recording_header import (
-    OPENNEURO_FILES_URL,
+    FIRST_READ_BYTES,
     HeaderFetchError,
     fetch_edf_header,
+    fetch_file_urls,
 )
 
 
@@ -62,52 +65,80 @@ def test_an_unknown_record_count_only_warns():
 def test_bytes_that_are_not_a_header_are_rejected(data):
     with pytest.raises(HeaderFormatError):
         parse_header(data, "edf")
+URL = "https://files.example/sub-01_task-rest_eeg.edf?versionId=abc"
 
 
-PATH = "sub-01/eeg/sub-01_task-rest_eeg.edf"
-URL = f"{OPENNEURO_FILES_URL}/ds000001/{PATH}"
-
-
-def _fetch(listed_size):
+def _fetch(listed_size, delays=None):
     with httpx.Client() as client:
-        return fetch_edf_header(client, "ds000001", PATH, listed_size)
+        return fetch_edf_header(
+            client, URL, "edf", listed_size, sleep=(delays if delays is not None else []).append
+        )
 
 
-@respx.mock
-def test_only_the_header_is_requested():
+def _serve(content: bytes, total: int):
+    """Answer range requests like OpenNeuro's storage does."""
     def respond(request):
         last = int(request.headers["Range"].rpartition("-")[2])
         return httpx.Response(
-            206, content=_header()[:last + 1],
-            headers={"Content-Range": f"bytes 0-{last}/5424"},
+            206, content=content[:last + 1],
+            headers={"Content-Range": f"bytes 0-{last}/{total}"},
         )
+    return respx.get(URL).mock(side_effect=respond)
 
-    route = respx.get(URL).mock(side_effect=respond)
 
-    assert _fetch(5424).expected_size == 5424
-    assert [c.request.headers["Range"] for c in route.calls] == [
-        "bytes=0-255", f"bytes=0-{HEADER_BYTES - 1}",
-    ]
+@respx.mock
+def test_a_small_header_needs_one_request():
+    route = _serve(_header().ljust(50000), total=90000)
+
+    assert _fetch(90000).expected_size == HEADER_BYTES + 10 * 440
+    assert [c.request.headers["Range"] for c in route.calls] == [f"bytes=0-{FIRST_READ_BYTES - 1}"]
+
+
+@respx.mock
+def test_a_header_with_many_signals_is_read_in_full():
+    route = _serve(_header(samples=(100,) * 128).ljust(90000), total=90000)
+
+    assert _fetch(90000).signals == 128
+    assert route.calls[1].request.headers["Range"] == f"bytes=0-{256 * 129 - 1}"
+
+
+@respx.mock
+def test_a_server_that_ignores_range_still_works():
+    respx.get(URL).mock(return_value=httpx.Response(200, content=_header().ljust(50000)))
+    assert _fetch(50000).signals == 3
 
 
 @respx.mock
 @pytest.mark.parametrize("response", [
-    httpx.Response(200, content=b"the whole file"),
-    httpx.Response(206, headers={"Content-Range": "bytes 0-255/9999"}),    # another version
-    httpx.Response(404),
+    httpx.Response(206, headers={"Content-Range": "bytes 0-255/9999"}),    # another file
+    httpx.Response(403),
 ])
-def test_an_answer_that_cannot_be_trusted_is_an_error(response):
-    respx.get(URL).mock(return_value=response)
+def test_a_lasting_failure_is_not_retried(response):
+    route = respx.get(URL).mock(return_value=response)
     with pytest.raises(HeaderFetchError):
         _fetch(5424)
+    assert route.call_count == 1
 
 
-def test_the_smallest_recording_of_each_format_is_picked():
-    listing = [
-        {"filename": f"sub-0{i}/eeg/sub-0{i}_task-rest_eeg.{ext}", "size": 9 - i, "annexed": True}
-        for i in (1, 3, 2) for ext in ("edf", "bdf", "set")
-    ]
-    assert pick_recordings(listing) == [
-        ("sub-03/eeg/sub-03_task-rest_eeg.edf", 6),
-        ("sub-03/eeg/sub-03_task-rest_eeg.bdf", 6),
-    ]
+@respx.mock
+def test_a_temporary_failure_is_retried():
+    good = httpx.Response(
+        206, content=_header(), headers={"Content-Range": "bytes 0-99/5424"}
+    )
+    respx.get(URL).mock(side_effect=[httpx.Response(503), httpx.ConnectTimeout("slow"), good])
+    delays = []
+
+    assert _fetch(5424, delays).signals == 3
+    assert delays == [2, 5]
+
+
+@respx.mock
+def test_file_urls_are_taken_from_the_requested_version():
+    route = respx.post(OPENNEURO_GRAPHQL_URL).mock(return_value=httpx.Response(200, json={
+        "data": {"snapshot": {"files": [
+            {"filename": "a_eeg.edf", "urls": [URL]}, {"filename": "sub-01", "urls": []},
+        ]}}
+    }))
+    with httpx.Client() as client:
+        assert fetch_file_urls(client, "ds000001", "1.0.0") == {"a_eeg.edf": URL}
+    assert 'tag: "1.0.0"' in json.loads(route.calls[0].request.content)["query"]

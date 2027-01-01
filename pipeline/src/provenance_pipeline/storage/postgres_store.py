@@ -2,6 +2,7 @@ import psycopg2
 import psycopg2.extras
 from src.provenance_pipeline.config import DATABASE_URL
 from src.provenance_pipeline.bids import Recording
+from src.provenance_pipeline.edf import EdfHeader
 
 def get_connection():
     return psycopg2.connect(DATABASE_URL)
@@ -322,3 +323,67 @@ def get_file_listing(conn, dataset_version_id: int) -> list[dict] | None:
         )
         row = cur.fetchone()
     return row[0] if row else None
+
+
+def get_recordings_without_header(conn, dataset_version_id: int) -> list[dict]:
+    """The .edf and .bdf recordings of one version whose header is not stored yet."""
+    with conn.cursor() as cur:
+        cur.execute(
+            r"""
+            SELECT r.id, r.file_path
+            FROM recordings r
+            LEFT JOIN recording_headers h ON h.recording_id = r.id
+            WHERE r.dataset_version_id = %s
+              AND r.file_path ~ '\.(edf|bdf)$'
+              AND h.recording_id IS NULL
+            ORDER BY r.file_path;
+            """,
+            (dataset_version_id,),
+        )
+        return [{"id": row[0], "file_path": row[1]} for row in cur.fetchall()]
+
+
+def insert_recording_headers(conn, rows: list[dict]) -> None:
+    """Each row has recording_id, file_size and either a `header` or a `format_error`."""
+    if not rows:
+        return
+    values = []
+    for row in rows:
+        header: EdfHeader | None = row.get("header")
+        fields = (
+            (header.signals, header.records, header.record_bytes, header.header_bytes)
+            if header else (None, None, None, None)
+        )
+        values.append((row["recording_id"], row["file_size"], *fields, row.get("format_error")))
+    with conn.cursor() as cur:
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO recording_headers
+                (recording_id, file_size, signals, records, record_bytes, header_bytes, format_error)
+            VALUES %s
+            ON CONFLICT (recording_id) DO NOTHING;
+            """,
+            values,
+        )
+    conn.commit()
+
+
+def get_recording_headers(conn, dataset_version_id: int) -> list[dict]:
+    """
+    Every .edf and .bdf recording of one version with its stored header.
+    file_size is None for a recording whose header was never fetched.
+    """
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(
+            r"""
+            SELECT r.file_path, h.file_size, h.signals, h.records, h.record_bytes,
+                   h.header_bytes, h.format_error
+            FROM recordings r
+            LEFT JOIN recording_headers h ON h.recording_id = r.id
+            WHERE r.dataset_version_id = %s AND r.file_path ~ '\.(edf|bdf)$'
+            ORDER BY r.file_path;
+            """,
+            (dataset_version_id,),
+        )
+        return [dict(row) for row in cur.fetchall()]

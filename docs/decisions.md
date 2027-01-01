@@ -293,21 +293,26 @@ whether the files are valid or useful.
 
 **Cut-off recordings are found from the header, without downloading the signal.** An
 EDF or BDF header gives the number of records and the samples in each, so it gives
-the file size. Two range requests read it. A smaller file fails. A larger one warns,
-and so does a header without a record count (`-1`), because neither shows lost data.
+the file size. A smaller file fails. A larger one warns, and so does a header without
+a record count (`-1`), because neither shows lost data. A trial on one file per format
+and dataset came first. The middle file found nothing and the smallest found 5, so a
+sample depends too much on the choice, and every latest recording is read now.
 
-The trial first took the middle recording of each dataset and found nothing in 111
-files. Taking the smallest found 5, so that is what the script does. All 5 end partway
-through a record, which a wrong record count alone would not explain.
+All 61 cut-off files end partway through a record, which a wrong record count alone
+would not explain. Two sizes point at a cause: `ds002720` has exactly 7 MiB, and the
+one in `ds004395` ends 4 KB below 2 GiB, a common limit for a single copy.
 
-What the trial showed has to be solved before this becomes a stored check:
+**Headers are stored, and a failed fetch is not.** `recording_headers` keeps what the
+header says instead of a verdict, so the rule can change without fetching again. A
+header that makes no sense is stored with its error, because fetching it again gives
+the same bytes. A failed fetch leaves no row, so the next run retries it, and the
+check reports it as "header not fetched". OpenNeuro's `urls` field gives the link,
+because a plain path in its bucket serves the newest file and not the one in the
+version. 16 KB is read first, which covers 64 signals.
 
-- The public bucket serves the current file at a path, not the one of a version. Files
-  that differ in size from the listing, or are gone, are reported as not checked
-  (`ds003505`, `ds003574`, `ds004196`, `ds008095`). OpenNeuro's `urls` field gives a
-  link to the exact version for some of them. `ds009215` refuses access.
-- `ds003343` declares a header size that does not fit its 20 signals, so its
-  recordings are reported as unreadable and not as cut off.
+`truncated_recordings` is registered as a cross-dataset check although it compares
+nothing across datasets: those run on latest versions only, like the header sync. A
+version without `.edf` or `.bdf` files passes with `recordings: 0`.
 
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
@@ -401,7 +406,8 @@ queryable on their own. Asset checks would keep them as orchestration state.
 runner's counters is a pure function, so it is unit-tested without a database.
 
 **Three jobs and three weekly schedules, one per asset.** Ingestion runs
-Mondays at 06:00 UTC, file listings at 06:30 and checks at 07:00. The weekly
+Mondays at 06:00 UTC, file listings at 06:30, recording
+headers at 06:45 and checks at 07:00. The weekly
 cadence is an assumption about how often datasets appear: the EEG listing grew
 from 470 datasets in the first uncapped fetch to 474 on 2026-11-19, 477 on
 2026-11-27 and 485 in the December run, about 11 new datasets in the month from
@@ -473,7 +479,7 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually, now about 10,500 per run. It should be
+- Each result is committed individually, now about 11,000 per run. It should be
   batched if that keeps growing.
 - An incomplete listing is only noticed if it has fewer raw files than the summary
   counts. Missing derivatives are not noticed, and neither is anything in the 21
