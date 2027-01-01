@@ -314,6 +314,21 @@ version. 16 KB is read first, which covers 64 signals.
 nothing across datasets: those run on latest versions only, like the header sync. A
 version without `.edf` or `.bdf` files passes with `recordings: 0`.
 
+**`sidecar_mismatch` is strict about the sampling rate and lenient about channels.**
+One recording per dataset was compared before the rule was written. The rate agreed in
+103 of the 104 that could be compared, so a rate that no signal has fails. A
+difference of up to 1% passes. A rate that only a minority of the signals have warns,
+and so does a missing one.
+
+The number of channels differed in about 70 of them, mostly because recorders also save
+unused inputs and a status channel. So only the impossible case fails: more EEG
+channels described than the file has signals. Annotation signals are never counted.
+
+BIDS lets one `_eeg.json` describe many recordings from a folder above them, so
+`find_sidecars` collects every file that applies and the closest one wins. The files are
+stored as published in `eeg_sidecars`, and the header rows now keep each signal's label
+and samples per record, so the rule can change without fetching again.
+
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
 takes the (path, size) of every raw EEG data file in each dataset's latest
@@ -479,7 +494,7 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually, now about 11,000 per run. It should be
+- Each result is committed individually, now about 11,500 per run. It should be
   batched if that keeps growing.
 - An incomplete listing is only noticed if it has fewer raw files than the summary
   counts. Missing derivatives are not noticed, and neither is anything in the 21

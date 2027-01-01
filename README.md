@@ -111,6 +111,28 @@ Two more datasets get a warning because their files can't be judged. All 59
 recordings of `ds003343` declare a header size that contradicts the rest of the
 header, and OpenNeuro refuses access to the 95 recordings of `ds009215`.
 
+**Wrong sampling rates**
+
+`sidecar_mismatch` compares the sampling rate and EEG channel count in the `_eeg.json`
+with the header of each `.edf` or `.bdf` recording in latest versions. Of the 32,490
+compared, 32,043 agree and 27 have a different sampling rate:
+
+| Dataset | Version | Recordings | Described | In the file |
+|---|---|---|---|---|
+| ds006465 | 2.0.0 | 20 of 80 (sub-16 to sub-20) | 500 Hz | 1000 Hz |
+| ds006171 | 1.0.0 | 4 of 104 (sub-35, sub-36) | 1024 Hz | 2048 Hz |
+| ds003555 | 1.0.1 | 2 of 30 (sub-07, sub-30) | 1024 Hz | 2048 Hz |
+| ds005540 | 1.0.7 | 1 of 103 (sub-56) | 1200 Hz | 600 Hz |
+
+For the first three datasets the recordings sampled support the header: the event
+timings fit it in `ds006465` and `ds006171`, and `channels.tsv` agrees with it in
+`ds003555`. For `ds005540` nothing else was found to compare with. No recording has
+fewer signals than its described EEG channels.
+
+Five more datasets get a warning. `ds007181` describes the rate of one channel out of
+many, and `ds003380`, `ds003626`, `ds005028` and `ds005170` describe no rate, which
+BIDS requires.
+
 **Duplicate datasets**
 
 31 of 486 datasets hold the same raw recordings as another dataset. They form 13
@@ -269,7 +291,7 @@ Linux or macOS). Then run the pipeline with scripts:
 ```bash
 python run_ingestion.py        # dataset metadata, from every snapshot
 python run_file_listings.py    # file lists and recordings (slow the first time: about 1,300 requests)
-python run_recording_headers.py  # .edf and .bdf headers, latest versions only (about 30 minutes the first time)
+python run_recording_headers.py  # .edf and .bdf headers and their _eeg.json, latest versions only (about an hour the first time)
 python run_checks.py
 pytest tests/
 ```
@@ -307,7 +329,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
 - [x] Tests run on GitHub for every pull request
-- [x] Header check for `.edf` and `.bdf` files: `truncated_recordings`
+- [x] Header checks for `.edf` and `.bdf` files: `truncated_recordings`,
+      `sidecar_mismatch`
 - [ ] Header checks for the other formats, and signal-level checks (MNE)
 - [ ] API and UI
 
@@ -327,8 +350,8 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - An incomplete file listing is only noticed if it has fewer raw files than
   OpenNeuro's summary counts. Missing derivatives, and the 21 versions without a
   count, are not covered
-- `truncated_recordings` covers `.edf` and `.bdf` files in latest versions, not
-  `.set` or BrainVision files
+- `truncated_recordings` and `sidecar_mismatch` cover `.edf` and `.bdf` files in
+  latest versions, not `.set` or BrainVision files
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
 - The run entrypoints and Dagster definitions have no automated tests
