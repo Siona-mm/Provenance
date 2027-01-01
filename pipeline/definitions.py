@@ -3,6 +3,7 @@ import dagster as dg
 import run_ingestion
 import run_checks
 import run_file_listings
+import run_recording_headers
 
 
 @dg.asset(
@@ -42,10 +43,19 @@ def file_listings() -> dg.MaterializeResult:
     )
 
 
+@dg.asset(
+    deps=[file_listings],
+    group_name="provenance",
+    description="Headers of the .edf and .bdf recordings in each dataset's latest version",
+)
+def recording_headers() -> dg.MaterializeResult:
+    return dg.MaterializeResult(metadata=run_recording_headers.run())
+
+
 # deps, not an input parameter: the data lives in Postgres and this asset
 # reads it from there. deps only sets run order and draws the arrows in the UI.
 @dg.asset(
-    deps=[eeg_datasets, file_listings],
+    deps=[eeg_datasets, file_listings, recording_headers],
     group_name="provenance",
     description="Quality check results for every stored dataset version",
 )
@@ -68,6 +78,9 @@ def check_results() -> dg.MaterializeResult:
 
 eeg_datasets_job = dg.define_asset_job(name="eeg_datasets_job", selection="eeg_datasets")
 file_listings_job = dg.define_asset_job(name="file_listings_job", selection="file_listings")
+recording_headers_job = dg.define_asset_job(
+    name="recording_headers_job", selection="recording_headers"
+)
 check_results_job = dg.define_asset_job(name="check_results_job", selection="check_results")
 
 weekly_eeg_datasets_run = dg.ScheduleDefinition(
@@ -86,6 +99,14 @@ weekly_file_listings_run = dg.ScheduleDefinition(
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
 
+weekly_recording_headers_run = dg.ScheduleDefinition(
+    name="weekly_refresh_recording_headers",
+    job=recording_headers_job,
+    cron_schedule="45 6 * * 1",       # Mondays 06:45, after the file listings
+    execution_timezone="UTC",
+    default_status=dg.DefaultScheduleStatus.RUNNING,
+)
+
 weekly_check_results_run = dg.ScheduleDefinition(
     name="weekly_refresh_check_results",
     job=check_results_job,
@@ -95,7 +116,12 @@ weekly_check_results_run = dg.ScheduleDefinition(
 )
 
 defs = dg.Definitions(
-    assets=[eeg_datasets, file_listings, check_results],
-    jobs=[eeg_datasets_job, file_listings_job, check_results_job],
-    schedules=[weekly_eeg_datasets_run, weekly_file_listings_run, weekly_check_results_run],
+    assets=[eeg_datasets, file_listings, recording_headers, check_results],
+    jobs=[eeg_datasets_job, file_listings_job, recording_headers_job, check_results_job],
+    schedules=[
+        weekly_eeg_datasets_run,
+        weekly_file_listings_run,
+        weekly_recording_headers_run,
+        weekly_check_results_run,
+    ],
 )

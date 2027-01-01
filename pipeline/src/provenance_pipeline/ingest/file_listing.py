@@ -31,20 +31,21 @@ class ListingError(Exception):
     """Raised when a file listing can't be fetched completely."""
 
 
-def with_retries(fetch, sleep=time.sleep, retry_delays=RETRY_DELAYS) -> list[dict]:
+def with_retries(fetch, sleep=time.sleep, retry_delays=RETRY_DELAYS, retry_on=ListingError):
     """
-    Call fetch, retrying ListingError with a delay between attempts.
-    The last ListingError is re-raised. ValueError (a malformed id) is never retried.
+    Call fetch, retrying `retry_on` errors with a delay between attempts.
+    The last one is re-raised. Anything else, such as ValueError (a malformed id),
+    is never retried.
     """
     for delay in retry_delays:
         try:
             return fetch()
-        except ListingError:
+        except retry_on:
             sleep(delay)
     return fetch()
 
 
-def _request_files(client: httpx.Client, query: str, label: str, is_draft: bool = False) -> list[dict]:
+def request_files(client: httpx.Client, query: str, label: str, is_draft: bool = False) -> list[dict]:
     """The `files` entries of one request. Anything short of a clean answer raises."""
     try:
         response = client.post(OPENNEURO_GRAPHQL_URL, json={"query": query})
@@ -85,7 +86,7 @@ def fetch_file_listing(
 
     query = DRAFT_QUERY % dataset_id if is_draft else SNAPSHOT_QUERY % (dataset_id, version_label)
     label = f"{dataset_id}@{version_label or 'draft'}"
-    return _keep_files(_request_files(client, query, label, is_draft))
+    return _keep_files(request_files(client, query, label, is_draft))
 
 
 def fetch_file_listing_by_folder(
@@ -108,7 +109,7 @@ def fetch_file_listing_by_folder(
     label = f"{dataset_id}@{version_label}"
 
     def request(query: str, name: str) -> list[dict]:
-        return with_retries(lambda: _request_files(client, query, name), sleep, retry_delays)
+        return with_retries(lambda: request_files(client, query, name), sleep, retry_delays)
 
     top_level = request(TOP_LEVEL_QUERY % (dataset_id, version_label), label)
     folders = [entry for entry in top_level if entry["directory"]]

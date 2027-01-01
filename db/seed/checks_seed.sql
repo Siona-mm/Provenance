@@ -34,3 +34,7 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO checks (name, description, category, modality, default_severity) VALUES
 ('missing_root_files', 'A file BIDS expects at the top of the dataset is missing; fails without dataset_description.json (required), warns without a README (recommended)', 'structural', NULL, 'medium')
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('truncated_recordings', 'An .edf or .bdf file is smaller than its header says, so part of the recording is missing; warns when a file can''t be judged', 'signal', 'EEG', 'high')
+ON CONFLICT (name) DO NOTHING;
