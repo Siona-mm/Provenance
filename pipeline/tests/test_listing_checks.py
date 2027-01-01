@@ -1,5 +1,8 @@
+import pytest
+
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
+    IncompleteBrainVision,
     NoRawRecordings,
     RecordingsOutsideSubjectFolders,
     TasksFromListing,
@@ -173,3 +176,60 @@ def test_a_listing_shorter_than_the_summary_only_warns():
     assert outcome.status == "warning"
     assert outcome.evidence["listing_incomplete"] is True
     assert outcome.evidence["summary_total_files"] == 6427
+
+
+# --- incomplete_brainvision ---------------------------------------------------
+
+
+def _brainvision(stem: str, *extensions: str) -> list[dict]:
+    return [_f(f"{stem}.{extension}") for extension in extensions]
+
+
+SUB_01 = "sub-01/eeg/sub-01_task-rest_eeg"
+SUB_02 = "sub-02/eeg/sub-02_task-rest_eeg"
+
+
+def test_complete_brainvision_recordings_pass():
+    listing = _brainvision(SUB_01, "vhdr", "vmrk", "eeg") + [_f("sub-02/eeg/sub-02_task-rest_eeg.edf")]
+    assert IncompleteBrainVision().run(listing, {}).status == "pass"
+
+
+@pytest.mark.parametrize("present, missing", [
+    (("vhdr", "vmrk"), ["eeg"]),
+    (("eeg", "vmrk"), ["vhdr"]),
+    (("vmrk",), ["eeg", "vhdr"]),
+])
+def test_a_missing_signal_or_header_fails(present, missing):
+    outcome = IncompleteBrainVision().run(_brainvision(SUB_01, *present), {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence == {
+        "missing_signal_or_header": 1,
+        "missing_markers_only": 0,
+        "examples": [{"recording": SUB_01, "missing": missing}],
+    }
+
+
+def test_missing_markers_only_warn():
+    outcome = IncompleteBrainVision().run(_brainvision(SUB_01, "vhdr", "eeg"), {})
+
+    assert outcome.status == "warning"
+    assert outcome.evidence["missing_markers_only"] == 1
+
+
+def test_the_worst_case_decides_the_status_and_comes_first():
+    listing = _brainvision(SUB_01, "vhdr", "eeg") + _brainvision(SUB_02, "vhdr", "vmrk")
+    outcome = IncompleteBrainVision().run(listing, {})
+
+    assert outcome.status == "fail"
+    assert outcome.evidence["missing_signal_or_header"] == 1
+    assert outcome.evidence["missing_markers_only"] == 1
+    assert outcome.evidence["examples"][0]["recording"] == SUB_02
+
+
+def test_hidden_and_derived_files_are_not_brainvision_recordings():
+    listing = [
+        _f("sub-021/eeg/._sub-021_task-rest_eeg.eeg"),     # as in ds007216
+        _f("derivatives/clean/sub-01_task-rest_eeg.vhdr"),
+    ]
+    assert IncompleteBrainVision().run(listing, {}).status == "pass"

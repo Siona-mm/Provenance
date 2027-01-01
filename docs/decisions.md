@@ -267,6 +267,19 @@ For the datasets that fail, at least one flagged version of each was compared wi
 the mirror at the same tag, and all agreed. The exception is `ds005127`, which was
 not compared: its misnamed files are in the listing.
 
+**`incomplete_brainvision` fails or warns depending on which file is missing.** BIDS
+requires a `.vhdr`, `.vmrk` and `.eeg` for each BrainVision recording. Without the
+`.eeg` or the `.vhdr` the signal is lost or can't be read, so that fails. Without
+only the `.vmrk` the signal is still there, so that warns. It fails 21 versions of
+10 datasets and warns on 6 versions of 3. One version of each was compared with the
+GitHub mirror at the same tag, and the same files were missing there.
+
+Files are matched by their path without the extension, so a renamed file counts as
+missing: `ds004067` has markers named `run-01` and `run-02` for a recording without a
+run label. The check does not read the `.vhdr`, which also names the files it
+belongs to. Hidden files are ignored, because `ds007216` has 147 macOS `._` files
+that would otherwise look like recordings without a header.
+
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
 takes the (path, size) of every raw EEG data file in each dataset's latest
@@ -431,7 +444,7 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually, now about 7,900 per run. It should be
+- Each result is committed individually, now about 9,200 per run. It should be
   batched if that keeps growing.
 - An incomplete listing is only noticed if it has fewer raw files than the summary
   counts. Missing derivatives are not noticed, and neither is anything in the 21

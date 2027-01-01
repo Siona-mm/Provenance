@@ -26,3 +26,7 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO checks (name, description, category, modality, default_severity) VALUES
 ('no_raw_recordings', 'The version has files but no raw EEG recording; evidence counts EEG files with a non-BIDS name and processed EEG files', 'structural', 'EEG', 'high')
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('incomplete_brainvision', 'A raw BrainVision recording lacks one of its three files; fails without the .eeg or .vhdr, warns when only the .vmrk is missing', 'structural', 'EEG', 'high')
+ON CONFLICT (name) DO NOTHING;

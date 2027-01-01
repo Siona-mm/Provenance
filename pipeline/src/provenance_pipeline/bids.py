@@ -4,6 +4,8 @@ from dataclasses import dataclass
 RECORDING_EXTENSIONS = {"edf", "bdf", "set", "vhdr"}
 # the files that hold the samples: .vhdr is only a header for a .eeg file
 SIGNAL_EXTENSIONS = {"edf", "bdf", "set", "eeg", "fdt"}
+# a BrainVision recording is one file of each: header, markers and samples
+BRAINVISION_EXTENSIONS = {"vhdr", "vmrk", "eeg"}
 # these hold derived or source data, so anything below them is not a raw recording
 IGNORED_FOLDERS = {"derivatives", "sourcedata", "code"}
 # BIDS labels are letters, digits and +
@@ -91,3 +93,26 @@ def count_raw_files(files: list[dict]) -> int:
         not any(folder in IGNORED_FOLDERS for folder in entry["filename"].split("/")[:-1])
         for entry in files
     )
+
+
+def find_incomplete_brainvision(files: list[dict]) -> dict[str, list[str]]:
+    """
+    Raw BrainVision recordings that lack a file: path without extension -> missing
+    extensions. Hidden files are ignored, because macOS leaves "._" copies behind.
+    """
+    found: dict[str, set[str]] = {}
+    for entry in files:
+        path = entry.get("filename") or ""
+        *folders, name = path.split("/")
+        if entry.get("directory") or name.startswith("."):
+            continue
+        if any(folder in IGNORED_FOLDERS for folder in folders):
+            continue
+        stem, _, extension = path.rpartition(".")
+        if stem.endswith("_eeg") and extension in BRAINVISION_EXTENSIONS:
+            found.setdefault(stem, set()).add(extension)
+    return {
+        stem: sorted(BRAINVISION_EXTENSIONS - extensions)
+        for stem, extensions in sorted(found.items())
+        if extensions != BRAINVISION_EXTENSIONS
+    }
