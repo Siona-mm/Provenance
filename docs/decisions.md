@@ -121,9 +121,9 @@ as the truth. Rejected: fetching every listing by folder, which needs one reques
 per top-level folder instead of one per version.
 
 If the second fetch fails, the version is skipped and a listing that may be
-incomplete is not stored. One failed folder fails the whole attempt, so a dataset
-with many folders is more likely to be skipped: `ds005507` 1.0.0 was fetched on one
-run and skipped on the next. A skipped version keeps any listing it already has.
+incomplete is not stored. A skipped version keeps any listing it already has. Each
+folder is retried on its own: at first one failed folder restarted all of them, and
+`ds005507` 1.0.0 was fetched on one run and skipped on the next.
 
 **Transient failures are retried, persistent ones are skipped and reported.**
 On the first full pass 42 of 468 draft listing requests (9%) failed with a
@@ -433,8 +433,6 @@ yet implemented.
   row marked `running`. The next run is unaffected.
 - Each result is committed individually, now about 7,900 per run. It should be
   batched if that keeps growing.
-- `find_task_labels` reads letters and digits only, so a label with a `+`, which
-  BIDS allows, is recorded cut short. Pass and fail are not affected.
 - An incomplete listing is only noticed if it has fewer raw files than the summary
   counts. Missing derivatives are not noticed, and neither is anything in the 21
   versions whose summary has no count.
