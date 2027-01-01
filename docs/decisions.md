@@ -197,7 +197,8 @@ snapshots, and on 2026-12-19 the draft of `ds008837` lists 291 files, so the
 finding no longer reproduces. Either the draft changed, or the earlier
 responses were bad ones that the sync stored as valid. An empty listing is
 stored as valid, and the sync does not retry it. The check means exactly "no
-files": `ds003816` 1.0.2 has 4 housekeeping files and no data, and passes.
+files": `ds003816` 1.0.2 has 4 housekeeping files and no data, and passes. That
+case belongs to `no_raw_recordings`.
 
 **`recordings_outside_subject_folders` fails when EEG recordings have no
 top-level subject folder.** It reuses `find_recordings` and reports the
@@ -224,9 +225,27 @@ file count. Version 2 looks for `task-<label>` in the stored listing, outside
 On 1,291 versions, 55 went from fail to pass, 11 stayed fail, 1 went from pass to
 fail and 1,224 stayed pass. All 12 failures were looked at and none is a false
 alarm: 8 versions have raw EEG files without the label that the BIDS file name
-template requires, 1 appears to have its EEG in archives, and 3 have no raw EEG
+template requires, 1 has archives instead of most EEG files, and 3 have no raw EEG
 files. Changes between consecutive versions dropped from 32 to 2, both real. An
 empty listing passes, because `empty_file_listing` already reports it.
+
+**`no_raw_recordings` fails when a version has files but no raw EEG recording.**
+It reuses `find_recordings`, and its evidence separates the causes: EEG files
+without the `_eeg` ending (`misnamed_eeg_files`), processed EEG only
+(`processed_eeg_files`), or neither. It fails 10 of 1,291 versions, from 5
+datasets, and `empty_tasks` had passed 7 of them, for example because a
+`task-*_events.json` was left behind. An empty listing passes, because
+`empty_file_listing` reports it.
+
+It warns instead of failing when the listing is shorter than the summary's
+`total_files`. The first run failed `ds006110` 1.2.2, whose listing has 2,515
+files against 48,902 for the version before, which looked like lost data. The
+summary counts 6,427 files, and the dataset's GitHub mirror has the recordings at
+that tag, so the listing OpenNeuro returns is incomplete. Listings normally have
+more files than the summary, so a shorter one is a sign that it cannot support a
+"missing" finding. The other 5 datasets were compared with the mirror at the same
+tags for one flagged version or more, except `ds005127`, whose files are in the
+listing, and every comparison agreed.
 
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
@@ -392,12 +411,14 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually, now about 6,600 per run. It should be
+- Each result is committed individually, now about 7,900 per run. It should be
   batched if that keeps growing.
 - `find_task_labels` reads letters and digits only, so a label with a `+`, which
   BIDS allows, is recorded cut short. Pass and fail are not affected.
-- No check reports "no raw recordings" directly. `ds003816` 1.0.2 and `ds003505`
-  1.0.0 and 1.0.1 only show up through `empty_tasks`.
+- OpenNeuro can return an incomplete listing with no error, so "complete or
+  absent" holds for failed requests but not for this case. 7 of 1,291 stored
+  listings are shorter than the summary's file count (`ds006110` 1.2.2 by far the
+  most). The sync stores them as valid, and only `no_raw_recordings` allows for it.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
 - There is no CI. The suite is run by hand before merging, and one merge
