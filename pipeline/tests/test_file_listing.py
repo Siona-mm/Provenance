@@ -168,15 +168,25 @@ def _entry(filename, directory=False, folder_id=None):
 TOP_LEVEL = [_entry("README"), _entry("sub-01", True, SUB_01), _entry("code", True, CODE)]
 
 
-def _fetch_by_folder(answers):
-    """answers: folder id (or None for the top level) -> httpx.Response"""
+def _fetch_by_folder(answers, requested=None, delays=None):
+    """
+    answers: folder id (or None for the top level) -> httpx.Response, or a list of
+    them to give one per request. requested collects the ids in request order.
+    """
     def respond(request):
         query = json.loads(request.content)["query"]
-        return next((answers[i] for i in answers if i and i in query), answers[None])
+        folder_id = next((i for i in answers if i and i in query), None)
+        if requested is not None:
+            requested.append(folder_id)
+        answer = answers[folder_id]
+        return answer.pop(0) if isinstance(answer, list) else answer
 
     respx.post(OPENNEURO_GRAPHQL_URL).mock(side_effect=respond)
     with httpx.Client() as client:
-        return fetch_file_listing_by_folder(client, "ds000001", "1.0.0")
+        return fetch_file_listing_by_folder(
+            client, "ds000001", "1.0.0",
+            sleep=(delays if delays is not None else []).append,
+        )
 
 
 @respx.mock
@@ -213,3 +223,20 @@ def test_by_folder_rejects_an_invalid_tag_before_any_request():
     with httpx.Client() as client:
         with pytest.raises(ValueError):
             fetch_file_listing_by_folder(client, "ds000001", '1"; drop')
+
+
+@respx.mock
+def test_by_folder_retries_only_the_folder_that_failed():
+    requested, delays = [], []
+
+    result = _fetch_by_folder({
+        None: _snapshot_ok(TOP_LEVEL),
+        SUB_01: [httpx.Response(500), httpx.Response(500), _snapshot_ok([_entry("a.edf")])],
+        CODE: _snapshot_ok([_entry("run.m")]),
+    }, requested, delays)
+
+    assert [f["filename"] for f in result] == ["README", "sub-01/a.edf", "code/run.m"]
+    assert requested.count(None) == 1
+    assert requested.count(SUB_01) == 3
+    assert requested.count(CODE) == 1
+    assert delays == [2, 5]

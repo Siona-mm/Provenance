@@ -3,9 +3,11 @@ from dataclasses import dataclass, field
 
 from src.provenance_pipeline.bids import count_raw_files, find_recordings
 from src.provenance_pipeline.ingest.file_listing import (
+    RETRY_DELAYS,
     ListingError,
     fetch_file_listing,
     fetch_file_listing_by_folder,
+    with_retries,
 )
 from src.provenance_pipeline.storage.postgres_store import (
     get_dataset_versions,
@@ -13,9 +15,6 @@ from src.provenance_pipeline.storage.postgres_store import (
     upsert_file_listing,
     upsert_recordings,
 )
-
-
-RETRY_DELAYS = (2, 5)
 
 
 @dataclass
@@ -26,20 +25,6 @@ class SyncResult:
     skipped: list[dict] = field(default_factory=list)
     # listings with fewer raw files than OpenNeuro counts, which were fetched again by folder
     rechecked: list[dict] = field(default_factory=list)
-
-
-def _fetch_with_retries(fetch, client, external_id, version_label, sleep, retry_delays):
-    """
-    Call fetch, retrying ListingError with a delay between attempts.
-    The last ListingError is re-raised. ValueError (a malformed id) is never retried.
-    """
-    for attempt in range(len(retry_delays) + 1):
-        try:
-            return fetch(client, external_id, version_label)
-        except ListingError:
-            if attempt == len(retry_delays):
-                raise
-            sleep(retry_delays[attempt])
 
 
 def _looks_short(listing: list[dict], version: dict) -> bool:
@@ -90,15 +75,15 @@ def sync_file_listings(
     for index, version in enumerate(versions, start=1):
         external_id = version["external_id"]
         try:
-            listing = _fetch_with_retries(
-                fetch, client, external_id, version.get("version_label"), sleep, retry_delays
+            listing = with_retries(
+                lambda: fetch(client, external_id, version.get("version_label")),
+                sleep, retry_delays,
             )
             if _looks_short(listing, version):
                 # if this request fails the version is skipped: a listing that may be
-                # incomplete is not stored
-                by_folder = _fetch_with_retries(
-                    fetch_by_folder, client, external_id, version["version_label"],
-                    sleep, retry_delays,
+                # incomplete is not stored. It retries each folder itself.
+                by_folder = fetch_by_folder(
+                    client, external_id, version["version_label"], sleep, retry_delays
                 )
                 result.rechecked.append({
                     "external_id": external_id,

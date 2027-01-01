@@ -173,7 +173,7 @@ def _sync(db_conn, version, listing, fetch_by_folder):
     )
 
 
-def _must_not_run(client, dataset_id, version_label):
+def _must_not_run(*args):
     raise AssertionError("fetched by folder without a reason")
 
 
@@ -203,7 +203,7 @@ def test_a_short_listing_that_is_complete_is_kept(db_conn, cleanup_dataset):
 def test_a_short_listing_is_not_stored_if_it_cannot_be_rechecked(db_conn, cleanup_dataset):
     version = _snapshot(db_conn, cleanup_dataset, "test-ds-sync-norecheck", total_files=99)
 
-    def fails(client, dataset_id, version_label):
+    def fails(*args):
         raise ListingError("fetch failed")
 
     result = _sync(db_conn, version, LISTING, fails)

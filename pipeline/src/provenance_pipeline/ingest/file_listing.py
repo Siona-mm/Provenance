@@ -1,4 +1,5 @@
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -23,10 +24,24 @@ FOLDER_QUERY = (
 )
 FOLDER_ID_PATTERN = re.compile(r"[0-9a-f]{40,64}")
 FOLDER_WORKERS = 4
+RETRY_DELAYS = (2, 5)
 
 
 class ListingError(Exception):
     """Raised when a file listing can't be fetched completely."""
+
+
+def with_retries(fetch, sleep=time.sleep, retry_delays=RETRY_DELAYS) -> list[dict]:
+    """
+    Call fetch, retrying ListingError with a delay between attempts.
+    The last ListingError is re-raised. ValueError (a malformed id) is never retried.
+    """
+    for delay in retry_delays:
+        try:
+            return fetch()
+        except ListingError:
+            sleep(delay)
+    return fetch()
 
 
 def _request_files(client: httpx.Client, query: str, label: str, is_draft: bool = False) -> list[dict]:
@@ -74,11 +89,16 @@ def fetch_file_listing(
 
 
 def fetch_file_listing_by_folder(
-    client: httpx.Client, dataset_id: str, version_label: str
+    client: httpx.Client,
+    dataset_id: str,
+    version_label: str,
+    sleep=time.sleep,
+    retry_delays=RETRY_DELAYS,
 ) -> list[dict]:
     """
     The same listing, requested one top-level folder at a time. Slower, but it
     returns files that OpenNeuro can leave out of the single recursive request.
+    Each request is retried on its own, so one failure doesn't repeat the others.
     """
     if not DATASET_ID_PATTERN.fullmatch(dataset_id):
         raise ValueError(f"Invalid dataset ID: {dataset_id!r}")
@@ -86,7 +106,11 @@ def fetch_file_listing_by_folder(
         raise ValueError(f"Invalid version label: {version_label!r}")
 
     label = f"{dataset_id}@{version_label}"
-    top_level = _request_files(client, TOP_LEVEL_QUERY % (dataset_id, version_label), label)
+
+    def request(query: str, name: str) -> list[dict]:
+        return with_retries(lambda: _request_files(client, query, name), sleep, retry_delays)
+
+    top_level = request(TOP_LEVEL_QUERY % (dataset_id, version_label), label)
     folders = [entry for entry in top_level if entry["directory"]]
     for folder in folders:
         if not FOLDER_ID_PATTERN.fullmatch(folder["id"] or ""):
@@ -96,7 +120,7 @@ def fetch_file_listing_by_folder(
         name = folder["filename"]
         query = FOLDER_QUERY % (dataset_id, version_label, folder["id"])
         # names inside a folder are relative to it
-        return _keep_files(_request_files(client, query, f"{label}/{name}"), f"{name}/")
+        return _keep_files(request(query, f"{label}/{name}"), f"{name}/")
 
     listing = _keep_files(top_level)
     with ThreadPoolExecutor(max_workers=FOLDER_WORKERS) as executor:
