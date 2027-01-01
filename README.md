@@ -14,61 +14,92 @@ analysis. Provenance finds them up front.
 
 ## Findings so far
 
-Sample: the 485 EEG datasets stored as of the latest run (December 2026), each
-at its latest OpenNeuro snapshot. OpenNeuro's EEG listing held 474 datasets on
-2026-11-19 (about 827,000 files and roughly 30 TB for those 474, by OpenNeuro's
-own counts for their drafts), 477 on 2026-11-27 and 485 in the December run. 7
-datasets failed to load from the API on both earlier full fetches and are
-excluded, so it is unknown whether they are EEG. Earlier runs stored each
-dataset as its mutable draft, and two of their findings do not appear on
-snapshots; they are marked below.
+Sample: 486 EEG datasets and their 1,291 published snapshots, as stored in late
+December 2026 and checked on 2027-01-01. Every snapshot is a version with its
+own results. Unless a line says otherwise, counts are for each dataset's latest
+snapshot. 7 datasets failed to load from the API on both full fetches in
+November and are excluded, so it is unknown whether they are EEG. Runs before
+mid-December stored each dataset as its mutable draft, and findings from those
+runs are marked as draft findings.
 
-**Metadata checks**
+**Metadata and task checks**
 
-- 1 of 485 datasets has template placeholder text in its name and a task label
-- 13 of 485 datasets document no tasks at all (9 of 477 on the drafts)
-- 7 pairs of datasets are flagged as candidate duplicates. Each pair has a
-  matching normalized name, matching task metadata, and sizes within 1% of each
-  other. Their file lists were then compared:
+- 1 of 486 datasets has template placeholder text in its metadata (`ds002814`)
+- 5 of 486 datasets have no task label in any file name. Counting every
+  version, 12 of 1,291 fail, from 6 datasets:
 
-| Pair | Files (A / B) | Same path | Same path and size | Manual review |
-|---|---|---|---|---|
-| ds005872 / ds007338 | 20 / 20 | 20 | 6 | Same dataset (identical or a different version) |
-| ds007314 / ds007315 | 78 / 79 | 78 | 76 | Same dataset (identical or a different version) |
-| ds007666 / ds007667 | 666 / 666 | 666 | 666 | Same dataset (identical or a different version) |
-| ds007895 / ds007949 | 458 / 448 | 448 | 379 | Same dataset (identical or a different version) |
-| ds008082 / ds009198 | 1569 / 1571 | 1569 | 1388 | Not reviewed |
-| ds008867 / ds009033 | 195 / 196 | 195 | 194 | Not reviewed |
-| ds009167 / ds009169 | 1195 / 1196 | 1195 | 1194 | Not reviewed |
+| Dataset | Versions | Cause |
+|---|---|---|
+| ds004017 | 1.0.0 to 1.0.3 | Raw EEG files have no `task-` label |
+| ds003420 | 1.0.0 to 1.0.2 | Raw EEG files have no `task-` label |
+| ds002791 | 1.0.0 | Raw EEG files have no `task-` label |
+| ds003380 | 1.0.0 | EEG appears to be packed in `.tar.gz` archives, with no `task-` label |
+| ds003505 | 1.0.0, 1.0.1 | No raw EEG files, only processed EEG (fixed in 1.0.2) |
+| ds003816 | 1.0.2 | Only 4 housekeeping files left, down from 6,468 in 1.0.1 |
 
-This table is produced by the `duplicate_file_overlap` check and can be
-regenerated with `db/queries/duplicate_pairs.sql`. "Same path" counts the files
-of dataset A whose path also exists in B, and "Same path and size" counts those
-that also have the same size.
+The BIDS file name template for EEG requires `task-<label>`, so the first three
+break the naming rule. The first version of this check read OpenNeuro's summary
+instead of the file names and failed 66 versions. 55 of those (83%) do have task
+labels in their file names.
 
-On the draft-based run, 7 pairs were flagged and all 7 were checked by hand on
-the OpenNeuro pages: each is the same dataset, either an identical upload or a
-different version of it. On the latest snapshots the heuristic flags 7 pairs
-again, but not the same 7. Four of the earlier pairs are still flagged (marked
-as reviewed above), three dropped out (`ds002791` / `ds003420`,
-`ds002833` / `ds003421`, `ds007823` / `ds008082`), and three new ones appeared
-that have not been reviewed. Which of name, size or tasks changed for the
-dropped pairs was not checked. Low file overlap did not mean a false positive:
-`ds005872` / `ds007338` matches in size for only 6 of 20 files (4 of 17 on the
-drafts) and was still confirmed, so the overlap numbers describe how close two
-copies are, not whether they are duplicates. Shared paths alone are weak
-evidence, because BIDS file names are standardized, and neither measure is
-proof, because the listings store no content hash. Copies the heuristic does
-not flag, such as renamed ones, are not covered, and a handful of pairs from
-one reviewer is a small sample.
+**Duplicate datasets**
+
+31 of 486 datasets hold the same raw recordings as another dataset. They form 13
+groups:
+
+| Group | Raw EEG files | Shared |
+|---|---|---|
+| ds004849, ds004850, ds004852, ds004853, ds004854, ds004855 | 1 each | 1 |
+| ds007823, ds008082, ds009198 | 173 each | 172 or 173 |
+| ds002791, ds003420 | 92 each | 92 |
+| ds002833, ds003421 | 80 each | 78 |
+| ds005863, ds006018 | 357 each | 350 |
+| ds005872, ds007338 | 1 each | 1 |
+| ds005982, ds006033 | 5 each | 5 |
+| ds006222, ds007509 | 70 each | 70 |
+| ds007314, ds007315 | 14 each | 14 |
+| ds007666, ds007667 | 110 each | 110 |
+| ds007895, ds007949 | 44 each | 44 |
+| ds008867, ds009033 | 30 each | 30 |
+| ds009167, ds009169 | 119 each | 119 |
+
+`shared_recordings` produces these groups and `db/queries/duplicate_groups.sql`
+lists them. Two files count as shared when path and size are equal, and datasets
+are grouped when they share at least half of the larger one's files. Names are
+not used:
+
+- The first group is six datasets with different names whose READMEs call them
+  placeholders. The signal file they share is also subject 1 of `ds004661`, a
+  17-person study, which is recorded as a partial overlap and not grouped.
+- `ds006222` / `ds007509` have different names, the same authors and the same
+  signal files, with different events files.
+- `ds003885` / `ds003887` have near-identical names but are two experiments from
+  one paper. They share no raw recording and are not grouped.
+
+Path and size are strong evidence, not proof. For four of the groups (the
+placeholders, `ds007823`, `ds005982` and `ds006222`) a sample of files was also
+compared by the checksums OpenNeuro's storage publishes, and every signal file
+sampled was identical.
+
+An older rule, `candidate_duplicate_datasets`, compares name, size and tasks. It
+flags 16 of these 31 datasets, and `duplicate_file_overlap` counts the files its
+pairs have in common (`db/queries/duplicate_pairs.sql`). It misses copies with
+different names.
+
+**Changes between versions**
+
+Comparing each version with the one before it (805 comparisons,
+`db/queries/version_drift.sql`), the per-version checks changed result 3 times:
+`ds003816` lost its data files, `ds003505` gained raw EEG, and one dataset fixed
+its placeholder text.
 
 **File-tree findings**
 
-- 106,830 EEG recordings were found in the latest-snapshot file lists of the
-  485 datasets, all under a top-level `sub-*` folder. The largest dataset
-  (`ds004395`, snapshot 2.0.0) has a listing of 62,640 files, 6,483 recordings
-  and 364 subjects.
-- `empty_file_listing` and `recordings_outside_subject_folders` flag 0 of 485
+- 106,865 EEG recordings were found in the latest-snapshot file lists of the
+  486 datasets (255,231 across all 1,291 versions), all under a top-level
+  `sub-*` folder. The longest latest listing (`ds005811`, snapshot 1.0.9) has
+  83,367 files.
+- `empty_file_listing` and `recordings_outside_subject_folders` flag 0 of 1,291
   versions on the snapshots. On the drafts they flagged 1 and 2 of 477 in late
   November, and neither finding reproduces on snapshots:
   - `ds008837`: its draft file list was empty on two fetches while OpenNeuro's
@@ -94,13 +125,14 @@ one reviewer is a small sample.
 
 - 42 of 468 draft file-list requests (9%) failed on the first pass with a
   server-side error, all within the first 175 requests, and all 42 succeeded on
-  a rerun, so the sync retries twice before it skips a dataset. On the snapshot
-  run all 485 file-list requests succeeded and none was skipped.
+  a rerun, so the sync retries twice before it skips a dataset. All 1,291 stored
+  versions now have a file list.
 - The 7 datasets that fail in the dataset listing failed the same way on both
   earlier full fetches, so they look persistent, unlike the file-list failures.
-- 305 of the 477 datasets surveyed in November have two or more snapshots (172
-  have one, 1,286 snapshots in total, at most 33 for one dataset), so most have
-  a version history that is not ingested yet.
+- 305 of the 486 datasets have two or more snapshots, and 181 have one. The
+  most for one dataset is 33.
+- OpenNeuro's summary is not a reliable source for tasks: it is sometimes missing
+  or has an empty task list while the files carry task labels.
 
 ## Architecture
 
@@ -108,7 +140,7 @@ one reviewer is a small sample.
 OpenNeuro GraphQL API
    |
    |-- dataset listing (paginated, with each dataset's snapshot tags)
-   |      --> EEG filter --> latest snapshot's metadata (retries)
+   |      --> EEG filter --> every snapshot's metadata (retries)
    |      --> datasets, dataset_versions   (one version = one snapshot tag)
    |
    '-- file listing per version (snapshot tag, retries) --> dataset_file_listings (JSONB)
@@ -118,14 +150,15 @@ OpenNeuro GraphQL API
                                                 recordings
 
 Check runner --> check_results (status, severity, evidence, rule_version)
-   reads the latest version of each dataset   (metadata and cross-dataset checks)
-   reads dataset_file_listings                (file-tree checks)
+   reads every version                        (metadata checks)
+   reads dataset_file_listings                (file-tree checks, every version)
+   reads the latest version of each dataset   (cross-dataset checks)
 ```
 
 - **Schema** is managed by Flyway migrations in `db/migrations`, owned by no
   single service.
-- **Versions** are OpenNeuro snapshots: a dataset's version is its latest
-  snapshot tag, so a result belongs to a fixed state of the dataset. A new
+- **Versions** are OpenNeuro snapshots: every snapshot tag is stored as a version
+  of its dataset, so a result belongs to a fixed state of the dataset. A new
   snapshot becomes a new version on the next run.
 - **Checks** implement a small interface and are registered in the runner.
   Each result records the rule version that produced it. File-tree checks read
@@ -155,8 +188,8 @@ The seed step loads the check catalog and needs a Bash-style shell (Git Bash,
 Linux or macOS). Then run the pipeline with scripts:
 
 ```bash
-python run_ingestion.py        # dataset metadata, from each dataset's latest snapshot
-python run_file_listings.py    # file lists and recordings (15 to 45 minutes the first time)
+python run_ingestion.py        # dataset metadata, from every snapshot
+python run_file_listings.py    # file lists and recordings (slow the first time: about 1,300 requests)
 python run_checks.py
 pytest tests/
 ```
@@ -174,18 +207,20 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 
 ## Status
 
-- [x] Ingestion of each dataset's latest snapshot as its version (`draft` only
-      as a fallback)
-- [x] Structural checks: `placeholder_metadata`, `empty_tasks`
-- [x] Cross-dataset duplicate-candidate check
+- [x] Ingestion of every snapshot of each dataset as its own version (`draft`
+      only as a fallback)
+- [x] Structural checks: `placeholder_metadata`, `empty_tasks` (reads task labels
+      from file names since rule version 2)
+- [x] Cross-dataset duplicate-candidate check by name, size and tasks
+- [x] Duplicate groups by shared raw recordings: `shared_recordings`
 - [x] File listings and EEG recordings for every stored version
 - [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`
 - [x] File-list overlap for flagged duplicate pairs: `duplicate_file_overlap`
 - [x] Dagster assets, jobs, and weekly schedules
-- [ ] Version history: ingest and check every snapshot, and report what
+- [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
-- [ ] More file-tree checks (candidates: incomplete BrainVision sets, missing
-      required root files)
+- [ ] More file-tree checks (candidates: no raw recordings, incomplete
+      BrainVision sets, missing required root files)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
@@ -193,18 +228,20 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 
 - Datasets that OpenNeuro's API fails to return are skipped and reported, not
   ingested, so the results exclude them
-- Only the latest snapshot of each dataset is stored, so there is no version
-  history yet, and an older version keeps its old results once a newer one is
-  ingested
+- Cross-dataset checks only evaluate each dataset's latest version, and an older
+  version keeps its old cross-dataset results once a newer one is ingested
 - Results describe published snapshots, not current drafts, and drafts can
   differ: the drafts of `ds004584` and `ds008867` still have recordings outside
   a top-level subject folder that their snapshots do not
 - A dataset is selected as EEG by its draft's modalities, and its snapshot's
   modalities are not re-checked
-- Duplicate detection is a heuristic. The 1% size tolerance was chosen on the
-  first 50 datasets, 4 of the 7 currently flagged pairs have been reviewed by
-  hand, and only pairs the name-and-size heuristic flags are compared, so a
-  renamed copy is not found
+- `shared_recordings` compares paths and sizes, not content, so copies whose
+  files were renamed or re-exported are not found
+- A version with a few leftover files and no recordings passes
+  `empty_file_listing`. `ds003816` 1.0.2 is only caught by `empty_tasks`
+- Task labels are read up to the first character that is not a letter or digit,
+  so a label with a `+`, which BIDS allows, is recorded cut short. Pass and fail
+  are not affected
 - An empty file listing is stored as valid and flagged by a check, and the sync
   does not retry it
 - The run entrypoints and Dagster definitions have no automated tests, and

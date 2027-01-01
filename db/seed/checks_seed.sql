@@ -18,3 +18,7 @@ UPDATE checks
 SET rule_version = 2,
     description = 'No task label appears in the file names of the stored listing; evidence records the tasks the OpenNeuro summary lists'
 WHERE name = 'empty_tasks';
+
+INSERT INTO checks (name, description, category, modality, default_severity) VALUES
+('shared_recordings', 'At least half of the larger dataset''s raw EEG files have the same path and size in another dataset, whatever the two are called', 'cross_dataset', NULL, 'medium')
+ON CONFLICT (name) DO NOTHING;

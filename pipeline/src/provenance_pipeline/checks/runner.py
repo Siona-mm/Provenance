@@ -9,6 +9,7 @@ from src.provenance_pipeline.checks.base import (
 from src.provenance_pipeline.checks.cross_dataset import (
     CandidateDuplicateDatasets,
     DuplicateFileOverlap,
+    SharedRecordings,
 )
 from src.provenance_pipeline.checks.listing import (
     EmptyFileListing,
@@ -33,10 +34,11 @@ ALL_LISTING_CHECKS: list[ListingCheck] = [
 
 
 def default_cross_checks(conn) -> list[CrossDatasetCheck]:
-    # DuplicateFileOverlap reads stored listings, so it needs the connection
+    # DuplicateFileOverlap and SharedRecordings read stored listings, so they need the connection
     return [
         CandidateDuplicateDatasets(),
         DuplicateFileOverlap(lambda version_id: get_file_listing(conn, version_id)),
+        SharedRecordings(lambda version_id: get_file_listing(conn, version_id)),
     ]
 
 def _resolve(check, definitions: dict) -> dict | None:

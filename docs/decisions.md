@@ -22,8 +22,8 @@ the response untouched would avoid that, at the cost of a stored shape that
 follows the API's naming.
 
 **No Spark, no Kafka.** The workload is a weekly batch over a few hundred
-metadata documents and 485 file listings. The largest single response is about
-7 MB, and the listing table was 14 MB for 474 draft listings. Neither tool
+metadata documents and the file listings of new versions. The largest response
+measured was about 7 MB, and the listing table is 39 MB for 1,291 versions. Neither tool
 would solve a problem this project has.
 
 **Backend deferred, planned as Node/TypeScript.** The pipeline and its
@@ -50,30 +50,34 @@ failed to load would be filtered out as "not EEG" and disappear without a
 trace. Skipped datasets can't be classified as EEG or not (7 in the first
 full fetch, and the same 7 again on 2026-11-27).
 
-**A dataset's version is its latest snapshot tag, not the mutable draft.**
+**A dataset's versions are its snapshot tags, not the mutable draft.**
 Until December every dataset was stored as one version labeled `draft`, and a
 draft keeps changing, so a result could not be tied to a fixed state of a
 dataset. A survey of the 477 datasets stored then found that every one has at
 least one snapshot: 172 have one, 305 have two or more, 1,286 snapshots in
 total, at most 33 for one dataset. The bulk listing now requests each dataset's
-snapshot tags and creation times, the latest is the one created last, and the
-version's name, summary and analytics are read from that snapshot (a snapshot
+snapshot tags and creation times, the latest is the one created last, and each
+version's name, summary and analytics are read from its own snapshot (a snapshot
 exposes the same fields as the draft). `version_label` is the tag, and a new
 tag is a new version on the next run, which the key `(dataset, label)` already
 allowed. A dataset with no snapshot would fall back to the label `draft`.
 Snapshot creation times are UTC ISO-8601 strings, so ordering them as text is
 correct. If a snapshot's metadata cannot be fetched after retries, the dataset
 gets no version in that run and is retried in the next one, the same
-self-healing as file listings. 485 datasets were ingested this way, one version
-each, 183 of them at `1.0.0`. Rejected for now: ingesting every snapshot, which
-is the planned next step and needs roughly 800 more versions and listings
-(1,286 snapshots in the survey against 477 versions).
+self-healing as file listings.
 
-**Checks and listings run on the latest version of each dataset.**
-`get_dataset_versions` returns one version per dataset, the one with the newest
-snapshot. With several versions per dataset, a dataset's own versions would
-otherwise be flagged as duplicates of each other (same name, near-identical
-size, same tasks), so the duplicate checks only see the latest versions.
+**Every snapshot is ingested, not only the latest.** The first snapshot-based run
+stored one version for each of 485 datasets. Storing all of them (1,291 versions
+of 486 datasets) makes it possible to say when a problem appeared or was fixed,
+which `db/queries/version_drift.sql` reports. The cost is about 800 more metadata
+and listing requests, paid once, because a stored version is never fetched again.
+
+**Per-version checks run on every version, cross-dataset checks on the latest.**
+Metadata and listing checks judge a version on its own, so each version gets a
+result. Cross-dataset checks compare datasets with each other, and a dataset's own
+versions would be flagged as duplicates (same name, near-identical size, same
+recordings), so `run_checks.py` passes them only the version with the newest
+snapshot for each dataset.
 
 ## File listings and recordings
 
@@ -86,9 +90,9 @@ sample a few files per dataset.
 **Listings live in their own table, one row per dataset version, as JSONB.**
 `dataset_file_listings` (migration V9) keeps raw paths, sizes and the annexed
 flag. Checks read `raw_metadata` for every version on every run, so a listing
-stays out of that row. The table was 14 MB for 474 draft listings. Rejected:
-one row per file, which means hundreds of thousands of rows, most of them
-sidecar files that no check reads.
+stays out of that row. The table is 39 MB for 1,291 versions. Rejected: one row
+per file, which means about 3.5 million rows, most of them sidecar files that no
+check reads.
 
 **A listing belongs to a version and is fetched from that version's snapshot
 tag**, or from the draft for the `draft` label. The sync only fetches versions
@@ -110,7 +114,7 @@ and all 42 succeeded on a rerun. The loop now retries twice (after 2 s, then
 requests use the same schedule. A skipped dataset has no listing row, so the
 "versions missing a listing" query picks it up on the next run. A malformed id
 is not retried, and unexpected exceptions are not caught, so a bug cannot hide
-as a skipped dataset. On the snapshot run all 485 listing requests succeeded.
+as a skipped dataset. All 1,291 stored versions have a listing.
 
 **Recordings are derived from the listing by a pure function.**
 `find_recordings` turns paths into (subject, session, file) records and is
@@ -148,7 +152,9 @@ recordings on `(dataset_version_id, file_path)`, and check results on
 
 **One result row per rule version, overwritten on re-run.** Re-running the
 same rule updates its row. Changing a check's logic means bumping
-`rule_version`, which adds a new row and preserves the old result.
+`rule_version`, which adds a new row and preserves the old result. A query that
+counts results by check must therefore join on
+`cr.rule_version = c.rule_version`, or it counts a changed check twice.
 Tradeoff: no per-run history for a given rule version.
 
 **`NULLS NOT DISTINCT` on the unique constraint (migration V8).**
@@ -168,8 +174,8 @@ Cross-dataset checks receive every version and return one outcome per version,
 and a pair finding is stored as two rows, one per side, each pointing at the
 other. Listing checks receive one version's stored file listing and its
 metadata. The runner loads listings one at a time and runs every listing check
-on each, because holding all of them would mean about 800,000 file entries in
-memory.
+on each, because holding all of them would mean about 3.5 million file entries
+in memory.
 
 **A version with no listing is "not evaluated", not failed.** No result row is
 written for it, and the run summary counts it as `not_evaluated`. A failed
@@ -190,7 +196,8 @@ whose draft listing was empty on two fetches. It flags 0 of 485 on the latest
 snapshots, and on 2026-12-19 the draft of `ds008837` lists 291 files, so the
 finding no longer reproduces. Either the draft changed, or the earlier
 responses were bad ones that the sync stored as valid. An empty listing is
-stored as valid, and the sync does not retry it.
+stored as valid, and the sync does not retry it. The check means exactly "no
+files": `ds003816` 1.0.2 has 4 housekeeping files and no data, and passes.
 
 **`recordings_outside_subject_folders` fails when EEG recordings have no
 top-level subject folder.** It reuses `find_recordings` and reports the
@@ -208,8 +215,48 @@ say what the extra folder means. It flags 0 of 485 on the latest snapshots,
 while the drafts of both datasets still have the recordings outside a subject
 folder on 2026-12-19.
 
-**Duplicate detection is a heuristic, reported as `warning`.** A pair is a
-candidate when normalized names match, sizes are within 1%, and task sets are
+**`empty_tasks` reads task labels from file names since rule version 2.** Version
+1 read the task list in OpenNeuro's summary, which is sometimes missing or empty
+while the files carry labels, so it measured the summary and not the dataset:
+`ds002034` flipped between pass and fail on consecutive versions with the same
+file count. Version 2 looks for `task-<label>` in the stored listing, outside
+`derivatives`, `sourcedata` and `code`, and keeps the summary's list as evidence.
+On 1,291 versions, 55 went from fail to pass, 11 stayed fail, 1 went from pass to
+fail and 1,224 stayed pass. All 12 failures were looked at and none is a false
+alarm: 8 versions have raw EEG files without the label that the BIDS file name
+template requires, 1 appears to have its EEG in archives, and 3 have no raw EEG
+files. Changes between consecutive versions dropped from 32 to 2, both real. An
+empty listing passes, because `empty_file_listing` already reports it.
+
+**`shared_recordings` groups datasets by their raw recordings, not their names.**
+The name rule below misses copies published under different names. This check
+takes the (path, size) of every raw EEG data file in each dataset's latest
+version and groups datasets that share at least half of the larger one's files.
+It finds 13 groups with 31 datasets, of which the name rule flags 16.
+
+- *Data files, not headers.* `find_signal_files` uses `.edf`, `.bdf`, `.eeg`,
+  `.fdt`, and `.set` only when it has no `.fdt`. A `.set` changes when events are
+  edited: `ds006222` and `ds007509` share all 70 `.fdt` files and none of their
+  `.set` sizes.
+- *Share of the larger dataset.* Measured on the smaller one, a one-recording
+  placeholder copied from a 17-person study (`ds004661`) would count as a
+  duplicate of the whole study. Such pairs are stored as `partial_overlaps` and
+  pass.
+- *The cut-off is not tuned.* Across all 486 datasets every pair with anything in
+  common shares either 97% or more, or 6% or less, so any value in between gives
+  the same groups.
+- *Groups, not pairs.* Linked pairs are merged, so three copies are one group,
+  even if two of them match only through the third.
+- *Versions that cannot be compared say so.* With no listing or no raw EEG files
+  the result is a pass with `compared: false` and a reason.
+
+Equal path and size is not proof of equal content. For four groups a sample of
+files was compared by the checksums OpenNeuro's storage publishes, and every
+signal file sampled was identical. Rejected: fetching checksums for every file,
+because it needs a request per file and would not have changed a group so far.
+
+**The name-based duplicate check is a heuristic, reported as `warning`.** A pair
+is a candidate when normalized names match, sizes are within 1%, and task sets are
 equal, all read from each dataset's latest version. Name alone flagged
 unrelated datasets (`Rest`, `SimonConflict`), and the size condition removed
 them. The 1% tolerance was chosen while looking at the first 50 datasets. On
@@ -220,10 +267,11 @@ of the earlier pairs are still flagged and were reviewed, three dropped out
 (`ds002791` / `ds003420`, `ds002833` / `ds003421`, `ds007823` / `ds008082`), and
 three new ones appeared (`ds008082` / `ds009198`, `ds008867` / `ds009033`,
 `ds009167` / `ds009169`) that have not been reviewed. Which of name, size or
-tasks changed for the dropped pairs was not checked. So the reviewed pairs that
-are still flagged are 4 of 4 confirmed, with 3 of the 7 unreviewed. That
-measures only the pairs the heuristic flags: copies with different names are not
-found, so recall is unknown.
+tasks changed for the dropped pairs was not checked, except for `ds007823`: its
+latest snapshot is named just `ds007823`. With `ds006033` 1.0.3 stored, it flags
+8 pairs (`ds005982` / `ds006033` is the new one). `shared_recordings` groups all
+8, and also the three pairs that dropped out. Both checks are kept because they
+are independent evidence: this one can flag a copy whose files were renamed.
 
 **`duplicate_file_overlap` compares the file lists of flagged pairs.** For each
 pair that `candidate_duplicate_datasets` flags, it loads both stored listings
@@ -231,7 +279,7 @@ and records how many files each lists, how many paths they share, and how many
 of those also have the same size. The counts go on both sides of the pair with
 status `warning` and no threshold, because a cut-off chosen on 7 pairs would be
 tuned to those pairs, the same problem as the 1% size tolerance. Only flagged
-versions load a listing (14 of 485), so memory stays small, and a pair with a
+versions load a listing (16 of 486), so memory stays small, and a pair with a
 missing listing is reported with `compared: false`. `ds007666` / `ds007667`
 match file for file (666 of 666) and `ds007314` / `ds007315` nearly (76 of 78).
 The reviewed pairs were all confirmed, including the one with the lowest
@@ -240,9 +288,9 @@ snapshots and 4 of 17 on the drafts), so overlap measures how close two copies
 are, not whether they are duplicates, which is why the check reports counts and
 not a verdict.
 
-**Cross-dataset checks are built per connection.** `DuplicateFileOverlap` reads
-stored listings, so it takes a loader function, and the runner builds its
-default list with `default_cross_checks(conn)`. Tests pass fake loaders.
+**Cross-dataset checks are built per connection.** `DuplicateFileOverlap` and
+`SharedRecordings` read stored listings, so they take a loader function, and the
+runner builds its default list with `default_cross_checks(conn)`. Tests pass fake loaders.
 Rejected: a module-level list of check instances, which cannot hold a
 connection.
 
@@ -314,9 +362,8 @@ yet implemented.
 
 ## Known limitations
 
-- Only the latest snapshot of each dataset is stored, so there is no version
-  history yet, and an older version keeps its old results once a newer one is
-  ingested.
+- Cross-dataset checks only evaluate the latest version of each dataset, and an
+  older version keeps its old cross-dataset results once a newer one is ingested.
 - Results describe published snapshots, not current drafts, and drafts can
   differ (the drafts of `ds004584` and `ds008867` still have recordings outside
   a top-level subject folder that their snapshots do not).
@@ -335,8 +382,8 @@ yet implemented.
 - Recordings outside a top-level subject folder are not stored in `recordings`
   (its subject column is NOT NULL), so per-recording checks do not see them.
   There are none on the current snapshots.
-- The file-list comparison uses names and sizes, not content hashes, and only
-  covers pairs the name-and-size heuristic already flagged.
+- The duplicate checks compare paths and sizes, not content hashes, so a copy
+  whose files were renamed or re-exported is not found.
 - Tests that use the database share the dev database. The cleanup fixture
   removes the runs they create, but running pytest during a real pipeline run
   could delete that run's row. A separate test database is the proper fix.
@@ -345,11 +392,12 @@ yet implemented.
   entrypoints themselves are thin.
 - An interrupted run (Ctrl+C, a sleeping laptop) leaves its `pipeline_runs`
   row marked `running`. The next run is unaffected.
-- Each result is committed individually. That is fine at about 485 datasets
-  (roughly 1,500 results per run) and should be batched at larger scale.
-- `empty_tasks` is a weak signal. OpenNeuro's task list appears to come from
-  `task-` labels in file names (not verified against its source), so an empty
-  list likely means no such labels were found, not that the study had no tasks.
+- Each result is committed individually, now about 6,600 per run. It should be
+  batched if that keeps growing.
+- `find_task_labels` reads letters and digits only, so a label with a `+`, which
+  BIDS allows, is recorded cut short. Pass and fail are not affected.
+- No check reports "no raw recordings" directly. `ds003816` 1.0.2 and `ds003505`
+  1.0.0 and 1.0.1 only show up through `empty_tasks`.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
 - There is no CI. The suite is run by hand before merging, and one merge
@@ -365,8 +413,11 @@ yet implemented.
   in the drafts, absent from the latest snapshots). A result tied to a draft
   cannot be reproduced later, which is what snapshot versions fix. The change
   also moved other numbers: `empty_tasks` went from 9 to 13 fails and three
-  duplicate pairs dropped out, with the causes not yet separated (8 more
-  datasets, or snapshot summaries that differ from the drafts).
+  duplicate pairs dropped out.
+- **A check that measured its source instead of the data.** `empty_tasks` trusted
+  the task list in OpenNeuro's summary. Checking every version exposed it: the
+  same dataset passed and failed on consecutive versions with the same file count.
+  55 of its 66 failures were the summary's fault. Reading file names fixed it.
 - **`totalFiles` silently dropped.** The API sends camelCase, the model
   declared snake_case, and Pydantic ignores unknown keys by default. Every
   stored version had `total_files` null for weeks, and nothing flagged a field

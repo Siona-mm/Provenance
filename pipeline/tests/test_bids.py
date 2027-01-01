@@ -1,4 +1,4 @@
-from src.provenance_pipeline.bids import find_recordings, find_task_labels
+from src.provenance_pipeline.bids import find_recordings, find_signal_files, find_task_labels
 
 def f(name: str, directory: bool = False) -> dict:
     return {"filename": name, "size": 100, "annexed": True, "directory": directory}
@@ -118,3 +118,35 @@ def test_task_labels_ignore_derivatives_and_folder_names():
 
 def test_a_word_ending_in_task_is_not_a_task_label():
     assert find_task_labels([f("sub-01_multitask-x_eeg.edf")]) == []
+
+
+def _sized(*entries):
+    return [{"filename": name, "size": size} for name, size in entries]
+
+
+def test_signal_files_use_the_data_file_and_not_its_header():
+    files = _sized(
+        ("sub-01/eeg/sub-01_task-rest_eeg.vhdr", 1),
+        ("sub-01/eeg/sub-01_task-rest_eeg.eeg", 100),
+        ("sub-02/eeg/sub-02_task-rest_eeg.set", 2),
+        ("sub-02/eeg/sub-02_task-rest_eeg.fdt", 200),
+        ("sub-03/eeg/sub-03_task-rest_eeg.set", 300),
+        ("sub-04/eeg/sub-04_task-rest_eeg.edf", 400),
+    )
+    assert find_signal_files(files) == {
+        ("sub-01/eeg/sub-01_task-rest_eeg.eeg", 100),
+        ("sub-02/eeg/sub-02_task-rest_eeg.fdt", 200),
+        ("sub-03/eeg/sub-03_task-rest_eeg.set", 300),
+        ("sub-04/eeg/sub-04_task-rest_eeg.edf", 400),
+    }
+
+
+def test_signal_files_ignore_derivatives_other_files_and_missing_sizes():
+    files = _sized(
+        ("derivatives/x/sub-01/eeg/sub-01_task-rest_eeg.edf", 100),
+        ("sub-01/eeg/sub-01_task-rest_eeg.json", 5),
+        ("sub-01/eeg/sub-01_task-rest_events.tsv", 5),
+        ("sub-01/eeg/sub-01_task-rest_eeg.edf", None),
+        ("README", 1),
+    )
+    assert find_signal_files(files) == set()
