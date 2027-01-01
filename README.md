@@ -78,6 +78,15 @@ recording lacks a file (`incomplete_brainvision`). These 9 are latest versions:
 
 The other 18 are older versions. 15 of them fail and 3 get a warning.
 
+**Missing root files**
+
+Every version has the `dataset_description.json` that BIDS requires. 46 versions of
+30 datasets have no README, which BIDS recommends, so they get a warning
+(`missing_root_files`). 19 of them are latest versions: ds001849, ds002094,
+ds002791, ds002833, ds003816, ds004075, ds004502, ds004598, ds004980, ds005089,
+ds005273, ds005274, ds005486, ds005571, ds006171, ds007028, ds008095, ds008709 and
+ds009206.
+
 **Duplicate datasets**
 
 31 of 486 datasets hold the same raw recordings as another dataset. They form 13
@@ -125,8 +134,9 @@ different names.
 **Changes between versions**
 
 Comparing each version with the one before it (805 comparisons,
-`db/queries/version_drift.sql`), the per-version checks changed result 19 times:
+`db/queries/version_drift.sql`), the per-version checks changed result 32 times:
 
+- `missing_root_files`: 1 introduced (`ds003816`) and 12 fixed
 - `incomplete_brainvision`: 6 introduced and 4 fixed
 - `no_raw_recordings`: 2 introduced and 4 fixed
 - `empty_tasks`: 1 introduced (`ds003816`) and 1 fixed (`ds003505`)
@@ -263,12 +273,11 @@ Postgres runs on port 5544 locally, and JDBC URLs need `?sslmode=disable`.
 - [x] Duplicate groups by shared raw recordings: `shared_recordings`
 - [x] File listings and EEG recordings for every stored version
 - [x] File-tree checks: `empty_file_listing`, `recordings_outside_subject_folders`,
-      `no_raw_recordings`, `incomplete_brainvision`
+      `no_raw_recordings`, `incomplete_brainvision`, `missing_root_files`
 - [x] File-list overlap for flagged duplicate pairs: `duplicate_file_overlap`
 - [x] Dagster assets, jobs, and weekly schedules
 - [x] Version history: every snapshot is checked, and a query reports what
       changed between versions
-- [ ] More file-tree checks (candidate: missing required root files)
 - [ ] Signal-level checks (MNE)
 - [ ] API and UI
 
