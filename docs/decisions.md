@@ -291,6 +291,24 @@ compared with the GitHub mirror at the same tag: 17 have no README there either,
 the mirrors of `ds008095` and `ds009206` are empty. Only presence is checked, not
 whether the files are valid or useful.
 
+**Cut-off recordings are found from the header, without downloading the signal.** An
+EDF or BDF header gives the number of records and the samples in each, so it gives
+the file size. Two range requests read it. A smaller file fails. A larger one warns,
+and so does a header without a record count (`-1`), because neither shows lost data.
+
+The trial first took the middle recording of each dataset and found nothing in 111
+files. Taking the smallest found 5, so that is what the script does. All 5 end partway
+through a record, which a wrong record count alone would not explain.
+
+What the trial showed has to be solved before this becomes a stored check:
+
+- The public bucket serves the current file at a path, not the one of a version. Files
+  that differ in size from the listing, or are gone, are reported as not checked
+  (`ds003505`, `ds003574`, `ds004196`, `ds008095`). OpenNeuro's `urls` field gives a
+  link to the exact version for some of them. `ds009215` refuses access.
+- `ds003343` declares a header size that does not fit its 20 signals, so its
+  recordings are reported as unreadable and not as cut off.
+
 **`shared_recordings` groups datasets by their raw recordings, not their names.**
 The name rule below misses copies published under different names. This check
 takes the (path, size) of every raw EEG data file in each dataset's latest

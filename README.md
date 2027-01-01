@@ -87,6 +87,24 @@ ds002791, ds002833, ds003816, ds004075, ds004502, ds004598, ds004980, ds005089,
 ds005273, ds005274, ds005486, ds005571, ds006171, ds007028, ds008095, ds008709 and
 ds009206.
 
+**Cut-off recordings (trial)**
+
+An `.edf` or `.bdf` header says how large the file should be. The smallest recording
+of each format in each dataset was compared with its header, 111 files in all, and 5
+are cut off:
+
+| Dataset | Recording | Size found | Share of the expected size |
+|---|---|---|---|
+| ds004563 | sub-40, ses-03, touchdecoding | 52 MB | 6% |
+| ds005170 | sub-02, ses-04, imagine, run-027 | 38 MB | 8% |
+| ds005841 | sub-039, signalscreen | 0.3 MB | 2% |
+| ds007181 | sub-51, sleep | 86 MB | 21% |
+| ds009134 | sub-12, detection | 794 MB | 79% |
+
+100 match exactly, 1 has a header that contradicts itself (`ds003343`), and 5 could
+not be checked. This is a sample of 32,647 recordings, not a total, and it is not
+stored as a check result yet.
+
 **Duplicate datasets**
 
 31 of 486 datasets hold the same raw recordings as another dataset. They form 13
@@ -254,6 +272,9 @@ GitHub runs the same tests on every pull request and on `main`
 
 `python run_file_listings.py --recheck-short` fetches stored listings again if they
 have fewer raw files than OpenNeuro counts.
+
+`python run_truncation_sample.py` runs the cut-off recordings trial. It downloads
+headers only and stores nothing.
 
 `python run_rebuild_recordings.py` re-derives recordings from the stored
 listings after a change to the parser.
