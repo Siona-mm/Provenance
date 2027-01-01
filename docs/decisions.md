@@ -462,9 +462,11 @@ yet implemented.
   versions whose summary has no count.
 - Datasets the API fails to return are excluded from all results.
 - Schedules only fire while Dagster is running.
-- There is no CI. The suite is run by hand before merging, and one merge
-  reached `main` with five failing tests, after a conflict resolution had
-  silently reverted a fix.
+- GitHub runs the suite on every pull request, because one merge reached `main` with
+  five failing tests after a conflict resolution had silently reverted a fix. It
+  applies the migrations with `psql` instead of Flyway, and skips three Windows-only
+  packages in `requirements.txt`. A failing run does not block merging unless `main`
+  has a branch rule that requires it.
 
 ## Bugs that taught something
 
