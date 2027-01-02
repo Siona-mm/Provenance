@@ -13,7 +13,10 @@ from src.provenance_pipeline.storage.postgres_store import (
     upsert_recordings,
 )
 
-HEADER = EdfHeader(signals=2, records=10, record_bytes=100, header_bytes=768)
+HEADER = EdfHeader(
+    signals=2, records=10, record_bytes=100, header_bytes=768,
+    record_seconds=1.0, signal_labels=["Fz", "Cz"], signal_samples=[25, 25],
+)
 FULL_SIZE = 768 + 10 * 100
 
 
@@ -101,6 +104,8 @@ def test_headers_of_edf_and_bdf_are_stored_once(db_conn, cleanup_dataset):
     assert [r["file_path"] for r in rows] == PATHS[:2]
     assert rows[0]["records"] == 10
     assert rows[0]["file_size"] == FULL_SIZE
+    assert rows[0]["signal_labels"] == ["Fz", "Cz"]
+    assert rows[0]["signal_samples"] == [25, 25]
 
 
 def test_a_bad_header_is_stored_but_a_failed_fetch_is_tried_again(db_conn, cleanup_dataset):
@@ -129,3 +134,19 @@ def test_a_dataset_without_file_links_is_reported_and_not_fatal(db_conn, cleanup
 
     assert result.stored == 0
     assert result.not_fetched == {("test-ds-header-nolinks", "no file links"): 2}
+
+
+def test_headers_without_signal_details_are_read_again(db_conn, cleanup_dataset):
+    version = _version(db_conn, cleanup_dataset, "test-ds-header-old")
+    _sync(db_conn, version, lambda *args: HEADER)
+    with db_conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE recording_headers SET signal_samples = NULL
+            WHERE recording_id IN (SELECT id FROM recordings WHERE dataset_version_id = %s);
+            """,
+            (version["id"],),
+        )
+
+    assert _sync(db_conn, version, lambda *args: HEADER).stored == 2
+    assert get_recording_headers(db_conn, version["id"])[0]["signal_samples"] == [25, 25]

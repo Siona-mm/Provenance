@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 RECORDING_EXTENSIONS = {"edf", "bdf", "set", "vhdr"}
@@ -117,3 +118,31 @@ def find_incomplete_brainvision(files: list[dict]) -> dict[str, list[str]]:
         for stem, extensions in sorted(found.items())
         if extensions != BRAINVISION_EXTENSIONS
     }
+
+
+def find_sidecars(recordings: Iterable[str], files: Iterable[str]) -> dict[str, list[str]]:
+    """
+    recording path -> the _eeg.json files that describe it, most general first, so a
+    later one overrides an earlier one. BIDS lets a sidecar sit in any folder above the
+    recording, and it applies when the recording's name has all the parts of its name.
+    """
+    by_folder: dict[str, list[tuple[set[str], str]]] = {}
+    for path in files:
+        folder, _, name = path.rpartition("/")
+        if name.endswith("_eeg.json") and not name.startswith("."):
+            by_folder.setdefault(folder, []).append((set(name.split("_")[:-1]), path))
+
+    found = {}
+    for recording in recordings:
+        *folders, name = recording.split("/")
+        entities = set(name.split("_")[:-1])
+        found[recording] = [
+            path
+            for depth in range(len(folders) + 1)
+            for parts, path in sorted(
+                by_folder.get("/".join(folders[:depth]), []),
+                key=lambda sidecar: (len(sidecar[0]), sidecar[1]),
+            )
+            if parts <= entities
+        ]
+    return found

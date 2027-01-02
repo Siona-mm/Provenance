@@ -326,7 +326,10 @@ def get_file_listing(conn, dataset_version_id: int) -> list[dict] | None:
 
 
 def get_recordings_without_header(conn, dataset_version_id: int) -> list[dict]:
-    """The .edf and .bdf recordings of one version whose header is not stored yet."""
+    """
+    The .edf and .bdf recordings of one version whose header is not stored yet, or was
+    stored before the signal details were kept.
+    """
     with conn.cursor() as cur:
         cur.execute(
             r"""
@@ -335,7 +338,8 @@ def get_recordings_without_header(conn, dataset_version_id: int) -> list[dict]:
             LEFT JOIN recording_headers h ON h.recording_id = r.id
             WHERE r.dataset_version_id = %s
               AND r.file_path ~ '\.(edf|bdf)$'
-              AND h.recording_id IS NULL
+              AND (h.recording_id IS NULL
+                   OR (h.signal_samples IS NULL AND h.format_error IS NULL))
             ORDER BY r.file_path;
             """,
             (dataset_version_id,),
@@ -351,8 +355,9 @@ def insert_recording_headers(conn, rows: list[dict]) -> None:
     for row in rows:
         header: EdfHeader | None = row.get("header")
         fields = (
-            (header.signals, header.records, header.record_bytes, header.header_bytes)
-            if header else (None, None, None, None)
+            (header.signals, header.records, header.record_bytes, header.header_bytes,
+             header.record_seconds, header.signal_labels, header.signal_samples)
+            if header else (None,) * 7
         )
         values.append((row["recording_id"], row["file_size"], *fields, row.get("format_error")))
     with conn.cursor() as cur:
@@ -360,9 +365,20 @@ def insert_recording_headers(conn, rows: list[dict]) -> None:
             cur,
             """
             INSERT INTO recording_headers
-                (recording_id, file_size, signals, records, record_bytes, header_bytes, format_error)
+                (recording_id, file_size, signals, records, record_bytes, header_bytes,
+                 record_seconds, signal_labels, signal_samples, format_error)
             VALUES %s
-            ON CONFLICT (recording_id) DO NOTHING;
+            ON CONFLICT (recording_id) DO UPDATE SET
+                fetched_at = now(),
+                file_size = EXCLUDED.file_size,
+                signals = EXCLUDED.signals,
+                records = EXCLUDED.records,
+                record_bytes = EXCLUDED.record_bytes,
+                header_bytes = EXCLUDED.header_bytes,
+                record_seconds = EXCLUDED.record_seconds,
+                signal_labels = EXCLUDED.signal_labels,
+                signal_samples = EXCLUDED.signal_samples,
+                format_error = EXCLUDED.format_error;
             """,
             values,
         )
@@ -378,7 +394,8 @@ def get_recording_headers(conn, dataset_version_id: int) -> list[dict]:
         cur.execute(
             r"""
             SELECT r.file_path, h.file_size, h.signals, h.records, h.record_bytes,
-                   h.header_bytes, h.format_error
+                   h.header_bytes, h.record_seconds, h.signal_labels, h.signal_samples,
+                   h.format_error
             FROM recordings r
             LEFT JOIN recording_headers h ON h.recording_id = r.id
             WHERE r.dataset_version_id = %s AND r.file_path ~ '\.(edf|bdf)$'
@@ -387,3 +404,36 @@ def get_recording_headers(conn, dataset_version_id: int) -> list[dict]:
             (dataset_version_id,),
         )
         return [dict(row) for row in cur.fetchall()]
+
+
+def get_eeg_sidecars(conn, dataset_version_id: int) -> dict[str, dict | None]:
+    """path -> content of the stored _eeg.json files of one version."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT file_path, content FROM eeg_sidecars WHERE dataset_version_id = %s;",
+            (dataset_version_id,),
+        )
+        return dict(cur.fetchall())
+
+
+def insert_eeg_sidecars(
+    conn, dataset_version_id: int, rows: list[tuple[str, dict | None]]
+) -> None:
+    """Each row is (path, content), with None for a file that holds no JSON object."""
+    if not rows:
+        return
+    with conn.cursor() as cur:
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO eeg_sidecars (dataset_version_id, file_path, content)
+            VALUES %s
+            ON CONFLICT (dataset_version_id, file_path) DO NOTHING;
+            """,
+            [
+                (dataset_version_id, path,
+                 None if content is None else psycopg2.extras.Json(content))
+                for path, content in rows
+            ],
+        )
+    conn.commit()

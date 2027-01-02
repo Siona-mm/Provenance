@@ -19,10 +19,12 @@ from src.provenance_pipeline.checks.listing import (
     RecordingsOutsideSubjectFolders,
     TasksFromListing,
 )
+from src.provenance_pipeline.checks.sidecar import SidecarMismatch
 from src.provenance_pipeline.checks.structural import PlaceholderMetadata
 from src.provenance_pipeline.checks.truncation import TruncatedRecordings
 from src.provenance_pipeline.storage.postgres_store import (
     get_check_definitions,
+    get_eeg_sidecars,
     get_file_listing,
     get_recording_headers,
     upsert_check_result,
@@ -48,6 +50,10 @@ def default_cross_checks(conn) -> list[CrossDatasetCheck]:
         DuplicateFileOverlap(lambda version_id: get_file_listing(conn, version_id)),
         SharedRecordings(lambda version_id: get_file_listing(conn, version_id)),
         TruncatedRecordings(lambda version_id: get_recording_headers(conn, version_id)),
+        SidecarMismatch(
+            lambda version_id: get_recording_headers(conn, version_id),
+            lambda version_id: get_eeg_sidecars(conn, version_id),
+        ),
     ]
 
 def _resolve(check, definitions: dict) -> dict | None:
